@@ -1,0 +1,9 @@
+[
+  { "id": "sqs-accepts-any-body", "file": "test/support/compose-wait.ts", "old": "completed === true", "new": "completed !== undefined" },
+  { "id": "probe-errors-escape", "file": "test/support/compose-wait.ts", "old": "await probe().catch(() => false)", "new": "await probe()" },
+  { "id": "deadline-inverted", "file": "test/support/compose-wait.ts", "old": "Date.now() > deadline", "new": "Date.now() < deadline" },
+  { "id": "wrong-ready-path", "file": "test/support/compose-wait.ts", "old": "/_localstack/init/ready", "new": "/_localstack/health" },
+  { "id": "wrong-sqs-port", "file": "test/support/compose-wait.ts", "old": "TEST_SQS_PORT = 14566", "new": "TEST_SQS_PORT = 14567" },
+  { "id": "wrong-pg-port", "file": "test/support/compose-wait.ts", "old": "TEST_PG_PORT = 55432", "new": "TEST_PG_PORT = 55433" },
+  { "id": "race-instead-of-all", "file": "test/support/compose-wait.ts", "old": "Promise.all([waitForPg", "new": "Promise.race([waitForPg" }
+]

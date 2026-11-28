@@ -1,0 +1,4 @@
+node_modules
+.superpowers/
+load-results/
+*.log
