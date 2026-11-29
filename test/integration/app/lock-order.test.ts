@@ -3,6 +3,7 @@
 import { expect } from 'bun:test';
 import type { Client } from 'pg';
 import { AppMetrics } from '../../../src/modules/observability/metrics';
+import { InboxRepository } from '../../../src/modules/messaging/infrastructure/inbox.repository';
 import { OutboxRepository } from '../../../src/modules/messaging/infrastructure/outbox.repository';
 import { CreateWallet } from '../../../src/modules/wallet/application/create-wallet';
 import { LedgerRepository } from '../../../src/modules/wallet/infrastructure/ledger.repository';
@@ -25,7 +26,7 @@ import { holdsFor, pollUntil } from '../../support/poll';
 import { holdRowLock } from '../../support/sql';
 
 const app = useAppDb({ lockTimeoutMs: 3_000 });
-const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository() };
+const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository(), inbox: new InboxRepository() };
 const CTX = { correlationId: 'corr-order', source: { type: 'HTTP' as const } };
 
 // each call is one "instance": its own admission, so two of them meet at the database

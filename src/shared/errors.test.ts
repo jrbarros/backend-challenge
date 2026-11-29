@@ -12,6 +12,7 @@ const EXPECTED: Record<ErrorCode, [number, boolean, number | undefined]> = {
   INVALID_CURSOR: [400, false, undefined],
   IDEMPOTENCY_CONFLICT: [409, false, undefined],
   EXTERNAL_TRANSACTION_CONFLICT: [409, false, undefined],
+  MESSAGE_ID_CONFLICT: [409, false, undefined],
   WALLET_ALREADY_EXISTS: [409, false, undefined],
   WALLET_NOT_FOUND: [422, false, undefined],
   TRANSACTION_NOT_FOUND: [404, false, undefined],

@@ -20,6 +20,7 @@ import { log } from '../../../shared/logger';
 import type { Clock, IdGenerator } from '../../../shared/ports';
 import { classifyUniqueViolation } from '../../../shared/sqlstate';
 import { type EventContext, WagerTransactionPendingReference, WagerTransactionProcessed, WagerTransactionRejected, WalletBalanceChanged } from '../../messaging/domain/events';
+import type { InboxRepository } from '../../messaging/infrastructure/inbox.repository';
 import type { OutboxRepository } from '../../messaging/infrastructure/outbox.repository';
 import { WalletLedgerEntry } from '../../wallet/domain/ledger-entry';
 import type { Wallet } from '../../wallet/domain/wallet';
@@ -50,6 +51,7 @@ export interface ProcessDeps {
   ledger: LedgerRepository;
   transactions: TransactionRepository;
   outbox: OutboxRepository;
+  inbox: InboxRepository;
   metrics: AppMetrics;
   clock: Clock;
   ids: IdGenerator;
@@ -63,10 +65,10 @@ export class ProcessWagerTransaction {
   constructor(private readonly d: ProcessDeps) {}
 
   async execute(cmd: SubmitCommand, ctx: { correlationId: string; source: SubmitSource }): Promise<SubmitResult> {
-    if (ctx.source.type !== 'HTTP') throw new Error('the queue source arrives with the consumer (plan 5)');
     const started = performance.now();
     try {
-      const answered = await this.shortcut(cmd);
+      // HTTP answers a replay or a conflict without waiting for the wallet; the queue has no such shortcut, its first read is under the lock
+      const answered = ctx.source.type === 'HTTP' ? await this.shortcut(cmd) : undefined;
       const result = answered ?? (await this.d.admission.run(cmd.walletId, () => this.run(cmd, ctx, false)));
       if (result.idempotentReplay) this.d.metrics.replay();
       else this.d.metrics.transaction(result.status, cmd.kind);
@@ -115,7 +117,7 @@ export class ProcessWagerTransaction {
   }
 
   // Steps 3 to 9. `rerun` is true on the one repetition that a violation of a unique index earns.
-  private async run(cmd: SubmitCommand, ctx: { correlationId: string }, rerun: boolean): Promise<SubmitResult> {
+  private async run(cmd: SubmitCommand, ctx: { correlationId: string; source: SubmitSource }, rerun: boolean): Promise<SubmitResult> {
     let lockWaitS: number | undefined;
     let claimConflict = false;
     try {
@@ -123,7 +125,9 @@ export class ProcessWagerTransaction {
         const started = performance.now();
         const wallet = await this.d.wallets.lockForUpdate(tx, cmd.walletId);
         lockWaitS = (performance.now() - started) / 1000;
-        if (!wallet) throw new AppError('WALLET_NOT_FOUND'); // nothing is stored and the key stays free
+        if (!wallet) throw new AppError('WALLET_NOT_FOUND'); // nothing is stored and the key stays free, and no inbox row either
+        const duplicate = await this.inboxStep(tx, cmd, ctx.source);
+        if (duplicate) return duplicate;
         const now = this.d.clock.now();
         const row = this.newTransaction(cmd, now);
         if (!(await this.d.transactions.claim(tx, row))) {
@@ -158,6 +162,19 @@ export class ProcessWagerTransaction {
     } finally {
       if (lockWaitS !== undefined) this.d.metrics.lockWait(lockWaitS);
     }
+  }
+
+  // Step 5, for the queue only: the message is recorded after the wallet is locked and before the request is claimed. A message that was
+  // recorded with the same hash is a delivery that happened before: it is answered with what its request stored, and nothing is done twice.
+  // Another hash under the same message id is a different request wearing the same id. Returns the answer for a duplicate, nothing for a new one.
+  private async inboxStep(tx: Tx, cmd: SubmitCommand, source: SubmitSource): Promise<SubmitResult | undefined> {
+    if (source.type !== 'SQS') return undefined;
+    const inbox = await this.d.inbox.insertOrGet(tx, source.consumerName, source.messageId, source.envelopeHash);
+    if (inbox.inserted) return undefined;
+    if (inbox.storedHash !== source.envelopeHash) throw new AppError('MESSAGE_ID_CONFLICT');
+    const found = await this.d.transactions.findIdentities(tx, cmd.providerId, cmd.idempotencyKey, cmd.externalTransactionId);
+    if (!found.byKey) throw invariantViolation('the inbox has this message with the same request and the transaction is not there');
+    return this.replayOf(found.byKey);
   }
 
   private newTransaction(cmd: SubmitCommand, now: Date): WagerTransaction {

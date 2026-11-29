@@ -124,6 +124,7 @@ const PROVOKE: Record<ErrorCode, Provoke | { why: string }> = {
     );
     return submit(s, body, `${body.providerId}:${body.externalTransactionId}`); // the key the row was stored under: another key would be a conflict
   },
+  MESSAGE_ID_CONFLICT: unreachable('only a message of the queue carries a message id: test/integration/consumer/inbox.test.ts provokes it'),
   INTERNAL_ERROR: unreachable('the net under every other mapping (an error nobody classified): errors.test.ts feeds it one, and no request is built to reach it'),
 };
 
@@ -142,7 +143,7 @@ for (const code of Object.keys(ERROR_CATALOG) as ErrorCode[]) {
 needs('submit')('every code of the catalog has a row, and a code with no request that reaches it says why', () => {
   expect(Object.keys(PROVOKE).sort()).toEqual(Object.keys(ERROR_CATALOG).sort());
   const unreached = Object.entries(PROVOKE).filter(([, v]) => typeof v !== 'function');
-  expect(unreached.map(([code]) => code)).toEqual(['INTERNAL_ERROR']);
+  expect(unreached.map(([code]) => code).sort()).toEqual(['INTERNAL_ERROR', 'MESSAGE_ID_CONFLICT']);
 });
 
 needs('submit')('an unknown route and an unsupported method answer with the same body shape: ROUTE_NOT_FOUND, 404', async () => {

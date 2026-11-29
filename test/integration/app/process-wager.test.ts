@@ -1,6 +1,7 @@
 // The use case through the real database, as the runtime role (plan 4, task 5): every kind, every outcome, replay, conflicts, atomicity.
 import { expect } from 'bun:test';
 import { AppMetrics } from '../../../src/modules/observability/metrics';
+import { InboxRepository } from '../../../src/modules/messaging/infrastructure/inbox.repository';
 import { OutboxRepository } from '../../../src/modules/messaging/infrastructure/outbox.repository';
 import { CreateWallet } from '../../../src/modules/wallet/application/create-wallet';
 import { LedgerRepository } from '../../../src/modules/wallet/infrastructure/ledger.repository';
@@ -22,7 +23,7 @@ import { holdRowLock } from '../../support/sql';
 import { insertWallet } from '../schema/_rows';
 
 const app = useAppDb({ lockTimeoutMs: 500 });
-const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository() };
+const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository(), inbox: new InboxRepository() };
 const CTX = { correlationId: 'corr-test', source: { type: 'HTTP' as const } };
 
 async function build(o: { clock?: Clock; ids?: IdGenerator; wallets?: WalletRepository; admission?: WalletAdmission } = {}) {

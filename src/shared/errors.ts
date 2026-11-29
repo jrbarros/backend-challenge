@@ -14,6 +14,7 @@ export type ErrorCode =
   | 'INVALID_CURSOR'
   | 'IDEMPOTENCY_CONFLICT'
   | 'EXTERNAL_TRANSACTION_CONFLICT'
+  | 'MESSAGE_ID_CONFLICT'
   | 'WALLET_ALREADY_EXISTS'
   | 'WALLET_NOT_FOUND'
   | 'TRANSACTION_NOT_FOUND'
@@ -42,6 +43,7 @@ export const ERROR_CATALOG: Record<ErrorCode, CatalogEntry> = {
   INVALID_CURSOR: bad(400),
   IDEMPOTENCY_CONFLICT: bad(409),
   EXTERNAL_TRANSACTION_CONFLICT: bad(409),
+  MESSAGE_ID_CONFLICT: bad(409), // the queue only: one message id carrying two different requests
   WALLET_ALREADY_EXISTS: bad(409),
   WALLET_NOT_FOUND: bad(422), // 422 when a transaction names a wallet that is not there (nothing is stored); the GET routes say 404
   TRANSACTION_NOT_FOUND: bad(404),

@@ -9,6 +9,7 @@ import type { Config } from '../config/config';
 import { Database } from '../database/database';
 import { HealthRegistry } from '../modules/observability/health.registry';
 import { AppMetrics } from '../modules/observability/metrics';
+import { InboxRepository } from '../modules/messaging/infrastructure/inbox.repository';
 import { OutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
 import { CreateWallet } from '../modules/wallet/application/create-wallet';
 import { ReconcileWallet } from '../modules/wallet/application/reconcile-wallet';
@@ -44,7 +45,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     idleInTransactionTimeoutMs: t.idleInTransactionTimeoutMs,
   });
   metrics.bindDatabase(db);
-  const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository() };
+  const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository(), inbox: new InboxRepository() };
   const clock = overrides.clock ?? systemClock;
   const ids = overrides.ids ?? uuidV7;
   const health = new HealthRegistry();
