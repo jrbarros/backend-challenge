@@ -43,7 +43,7 @@ const ROWS: Row[] = [
     sameTransaction: true,
   },
   {
-    // I-7.1 also lists the one that was PENDING first and is resolved later (plan 7 owns the worker that resolves it): here it is the 202 and its replay
+    // here it is the 202 and its replay; the one that was PENDING first and is resolved later needs the worker, and is in test/integration/worker (I-8.1, I-8.3)
     name: 'a REFUND whose BET has not arrived',
     arrange: async (s) => ({ body: wagerBody({ wallet: await openWallet(s.apis[2]!, '100.00'), kind: 'REFUND', amount: '10.00', reference: `bet-${uuid()}` }) }),
     first: { status: 202, body: { status: 'PENDING_REFERENCE', idempotentReplay: false } },

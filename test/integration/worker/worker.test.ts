@@ -251,6 +251,11 @@ needs('worker')('I-8.1 a pending REFUND is resolved by the schedule alone, with 
   await insertProcessedBet(sql, w, { externalId: betBody.externalTransactionId, amount: '10.00', providerId: betBody.providerId, roundId: betBody.roundId });
   await pollUntil(async () => (await api.getTransaction(refund.body.transactionId)).status === 'PROCESSED', { timeoutMs: 15_000, intervalMs: 100, description: 'the schedule to resolve the refund' });
   expect((await api.getWallet(w.id)).balance).toEqual({ amount: '100.00', currency: 'BRL' });
+  // I-7.1, the row that needed a worker: the request that was answered 202 is answered, sent again, with what the worker stored for it
+  const replay = await api.submit(refundOf(betBody));
+  expect(replay.status).toBe(200);
+  expect(replay.body).toMatchObject({ transactionId: refund.body.transactionId, status: 'PROCESSED', balance: { amount: '100.00', currency: 'BRL' }, idempotentReplay: true });
+  expect(await entries(sql, w.id, 'CREDIT')).toHaveLength(2); // the opening and the refund: the replay moved nothing
   await assertWalletConsistent(sql, w.id);
 }, 60_000);
 
