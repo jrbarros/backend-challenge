@@ -39,32 +39,39 @@ needs('pool')('X-5 killed backends do not leak pool slots', async () => {
   await assertWalletConsistent(sql, w.id);
 }, 120_000);
 
+// A request with no slot must give up before the two that hold the slots do, or it would simply be served late: the wait for a connection is
+// half a second here, and the holders wait two seconds for their rows.
+const exhausted = useChaosSuite({ instances: 1, env: { DB_POOL_MAX: '2', DB_ACQUIRE_TIMEOUT_MS: '500' } });
+
 needs('pool', 'submit')('X-5 an exhausted pool is a 503 and never a hang', async () => {
-  const { apis, sql, db } = await suite();
+  const { apis, sql, db } = await exhausted();
+  const api = apis[0]!;
   const run = uuid();
-  const [a, b] = [await openWallet(apis[0]!, '100.00'), await openWallet(apis[0]!, '100.00')];
-  const held = await holdRowLock(db.url, 'wallets', a.id); // two transactions on A take both slots of the pool and wait for the row
+  const [a1, a2, b] = [await openWallet(api, '100.00'), await openWallet(api, '100.00'), await openWallet(api, '100.00')];
+  // One held wallet cannot take the pool: the admission lets one transaction of a wallet run at a time, and the others wait in memory with no
+  // connection (C-3 shows another wallet served meanwhile). Two held wallets can: one transaction each, both waiting for a row, and no slot left.
+  const held = [await holdRowLock(db.url, 'wallets', a1.id), await holdRowLock(db.url, 'wallets', a2.id)];
   const started = performance.now();
   const timed = async (body: ReturnType<typeof bet>) => {
-    const res = await apis[0]!.submit(body);
-    return { status: res.status, ms: performance.now() - started };
+    const res = await api.submit(body);
+    return { status: res.status, code: res.body.errorCode as string, retryAfter: res.headers.get('retry-after'), ms: performance.now() - started };
   };
   try {
-    const onA = range(4).map((i) => timed(bet(a, '1.00', `x5-${run}-a${i}`)));
+    const holders = [a1, a2].flatMap((w, i) => range(2).map((k) => timed(bet(w, '1.00', `x5-${run}-a${i}-${k}`)))); // the second of each wallet waits its turn in memory
     await Bun.sleep(500);
-    const onB = timed(bet(b, '1.00', `x5-${run}-b`)); // no slot left for it
-    const answers = await Promise.all([...onA, onB]);
-    for (const answer of answers) {
-      expect(answer.status).toBe(503);
+    const onB = await timed(bet(b, '1.00', `x5-${run}-b`)); // no slot left for it
+    expect([onB.status, onB.code, onB.retryAfter]).toEqual([503, 'DEPENDENCY_UNAVAILABLE', '1']);
+    expect(onB.ms).toBeLessThan(1_900); // refused by the pool: the two that hold the slots are still waiting for their rows
+    for (const answer of await Promise.all(holders)) {
+      expect(answer.status).toBe(503); // every one of them an answer, and none of them a 500
       expect(answer.ms).toBeLessThan(15_000);
     }
   } finally {
-    await held.release();
+    for (const hold of held) await hold.release();
   }
-  await pollUntil(async () => (await apis[0]!.submit(bet(b, '1.00', `x5-${run}-after`))).status === 201, { timeoutMs: 10_000, intervalMs: 200, description: 'the app to serve again' });
-  expect((await apis[0]!.getWallet(b.id)).balance).toEqual(money('99.00'));
-  await assertWalletConsistent(sql, a.id);
-  await assertWalletConsistent(sql, b.id);
+  await pollUntil(async () => (await api.submit(bet(b, '1.00', `x5-${run}-after`))).status === 201, { timeoutMs: 10_000, intervalMs: 200, description: 'the app to serve again' });
+  expect((await api.getWallet(b.id)).balance).toEqual(money('99.00'));
+  for (const w of [a1, a2, b]) await assertWalletConsistent(sql, w.id);
 }, 120_000);
 
 needs('pool')('X-5 a dead idle client does not take the process down', async () => {
