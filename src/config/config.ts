@@ -38,6 +38,13 @@ export interface Timings {
   messageMaxFailures: number;
   consumerConcurrency: number; // receive loops of the consumer in one instance
   shutdownGraceMs: number;
+  outboxClaimBatch: number; // events a publisher claims at once
+  outboxBatchPerAggregate: number; // events of one aggregate in one SendMessageBatch (SQS takes ten)
+  outboxParallelism: number; // calls of SendMessageBatch of different aggregates at once
+  outboxRequestTimeoutMs: number; // one call; by default a quarter of the lease, to five seconds
+  outboxRetentionHours: number; // published events are kept this long
+  inboxRetentionDays: number; // inbox rows and message_failures rows are kept this long
+  purgeIntervalMs: number; // between two purges of old rows
 }
 
 export interface Config {
@@ -56,7 +63,7 @@ export interface Config {
 type Env = Record<string, string | undefined>;
 
 // [field, variable, default]: one line each, so the contract is a table that can be read against TEST-DESIGN.
-const TIMINGS: [keyof Timings, string, number][] = [
+const TIMINGS: [Exclude<keyof Timings, 'outboxRequestTimeoutMs'>, string, number][] = [
   ['pendingTtlMs', 'PENDING_TTL_MS', 3_600_000],
   ['pendingBackoffBaseMs', 'PENDING_BACKOFF_BASE_MS', 1_000],
   ['pendingBackoffCapMs', 'PENDING_BACKOFF_CAP_MS', 300_000],
@@ -80,6 +87,12 @@ const TIMINGS: [keyof Timings, string, number][] = [
   ['messageMaxFailures', 'MESSAGE_MAX_FAILURES', 8],
   ['consumerConcurrency', 'CONSUMER_CONCURRENCY', 10],
   ['shutdownGraceMs', 'SHUTDOWN_GRACE_MS', 20_000],
+  ['outboxClaimBatch', 'OUTBOX_CLAIM_BATCH', 100],
+  ['outboxBatchPerAggregate', 'OUTBOX_BATCH_PER_AGGREGATE', 10],
+  ['outboxParallelism', 'OUTBOX_PARALLELISM', 5],
+  ['outboxRetentionHours', 'OUTBOX_RETENTION_HOURS', 72],
+  ['inboxRetentionDays', 'INBOX_RETENTION_DAYS', 7],
+  ['purgeIntervalMs', 'PURGE_INTERVAL_MS', 60_000],
 ];
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
 const NODE_ENVS = ['development', 'test', 'production'] as const;
@@ -94,6 +107,18 @@ function integer(env: Env, name: string, fallback: number, max = Number.MAX_SAFE
   const n = /^[1-9]\d*$/.test(value) ? Number(value) : Number.NaN;
   if (!Number.isSafeInteger(n) || n > max) throw new ConfigError(`${name} must be a positive whole number${max === Number.MAX_SAFE_INTEGER ? '' : ` up to ${max}`}, written in decimal digits: got "${value}"`);
   return n;
+}
+
+// A claim of up to `outboxClaimBatch` events is sent in calls of `outboxBatchPerAggregate`, `outboxParallelism` at a time, and each call may take as
+// long as the request timeout: the lease must outlast all the rounds, twice over, or another publisher would claim events that are still being sent.
+export function validateOutboxTimings(t: Timings): void {
+  const rounds = Math.ceil(t.outboxClaimBatch / t.outboxBatchPerAggregate / t.outboxParallelism);
+  const minimum = rounds * t.outboxRequestTimeoutMs * 2;
+  if (t.outboxLeaseMs < minimum) {
+    throw new ConfigError(
+      `OUTBOX_LEASE_MS is ${t.outboxLeaseMs} ms, and with OUTBOX_REQUEST_TIMEOUT_MS at ${t.outboxRequestTimeoutMs} ms a claim of ${t.outboxClaimBatch} events (${rounds} rounds of calls, twice over) needs at least ${minimum} ms: lengthen the lease or shorten the timeout`,
+    );
+  }
 }
 
 export function loadConfig(env: Env): Config {
@@ -137,6 +162,9 @@ export function loadConfig(env: Env): Config {
   if (!LOG_LEVELS.includes(logLevel)) throw new ConfigError(`LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}: got "${logLevel}"`);
 
   const timings = Object.fromEntries(TIMINGS.map(([field, name, fallback]) => [field, integer(env, name, fallback)])) as unknown as Timings;
+  // derived from the lease, so that the default can never break the rule of validateOutboxTimings; an explicit value can
+  timings.outboxRequestTimeoutMs = integer(env, 'OUTBOX_REQUEST_TIMEOUT_MS', Math.max(1, Math.min(5_000, Math.floor(timings.outboxLeaseMs / 4))));
+  if (roles.has('publisher')) validateOutboxTimings(timings);
 
   return {
     nodeEnv: nodeEnv as Config['nodeEnv'],
