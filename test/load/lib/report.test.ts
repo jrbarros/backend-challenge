@@ -146,6 +146,12 @@ test('the infrastructure scenarios are listed with their numbers, and a recovery
   expect(infra.split('### L-8 PG pausado')).toHaveLength(2);
 });
 
+test('an outbox that had nothing pending when the load ended says so: a drain of nothing is not a time, and no rate comes of it', () => {
+  const md = renderReport(result({ infra: { outbox: [{ publishers: 3, maxLagS: 1.1, drainMs: 4, eventsPerSec: 0 }] } }));
+  expect(md).toContain('| 3 | 1.1 s | já estava vazia | n/a |');
+  expect(md).not.toContain('| 0.0 |');
+});
+
 test('with no infrastructure scenarios the section says they were not run', () => {
   const md = renderReport(result());
   const infra = md.slice(md.indexOf('## Infraestrutura'), md.indexOf('## O que não se pode concluir'));

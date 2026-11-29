@@ -112,7 +112,8 @@ function infra(i: InfraReport): string {
     ran.push(`### L-5 caminho SQS\n\n${i.sqsPath.messages} mensagens na fila de comandos: ${drained}, ${withUnit(i.sqsPath.msgPerSec, 'mensagens por segundo')}. DLQ: ${i.sqsPath.dlq}. O tempo vai do primeiro envio até cada mensagem ter efeito ou estar na DLQ.`);
   } else notRun.push('- L-5: não executado neste perfil.');
   if (i.outbox?.length) {
-    const rows = i.outbox.map((o) => [o.publishers, withUnit(o.maxLagS, 's'), Number.isFinite(o.drainMs) ? seconds(o.drainMs) : 'não drenou', num(o.eventsPerSec)]);
+    // nothing published while it was watched: the outbox had nothing pending when the load ended, and that is neither a time nor a rate
+    const rows = i.outbox.map((o) => (o.eventsPerSec === 0 ? [o.publishers, withUnit(o.maxLagS, 's'), 'já estava vazia', 'n/a'] : [o.publishers, withUnit(o.maxLagS, 's'), Number.isFinite(o.drainMs) ? seconds(o.drainMs) : 'não drenou', num(o.eventsPerSec)]));
     ran.push(`### L-6 outbox\n\n${table(rows, ['Publishers', 'Lag máximo', 'Tempo para drenar', 'Eventos por segundo'])}`);
   } else notRun.push('- L-6: não executado neste perfil.');
   if (i.sqsOutage) {

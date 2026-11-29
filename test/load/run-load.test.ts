@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MetricSeries, parsePrometheus } from './lib/scrape';
 import { PhaseRecorder } from './lib/recorder';
-import { bestSaturation, isValidRun, paramsOf, parseArgs, phaseReport, profilePlan, serverNumbers } from './run-load';
+import { loadConfig } from '../../src/config/config';
+import { FAST_TIMINGS } from '../concurrency/_setup';
+import { bestSaturation, isValidRun, paramsOf, parseArgs, phaseReport, profilePlan, serverNumbers, SHIPPED_TIMINGS } from './run-load';
 
 test('parseArgs: with nothing it is the full profile, written to docs/LOAD-TEST.md and load-results', () => {
   expect(parseArgs([])).toEqual({ profile: 'full', outPath: 'docs/LOAD-TEST.md', resultsDir: 'load-results', stub: false, stubCorrupt: false });
@@ -141,4 +143,12 @@ test('a wrong flag fails with exit 2 and the usage', async () => {
   expect(code).toBe(2);
   expect(err).toContain('profile must be smoke or full');
   expect(err).toContain('usage: bun run test:load');
+});
+
+test('a load run starts the app with the timings it ships with: what the specs shorten is handed over empty, which the configuration reads as not set', () => {
+  expect(Object.keys(SHIPPED_TIMINGS).sort()).toEqual(Object.keys(FAST_TIMINGS).sort());
+  const base = { NODE_ENV: 'test', DATABASE_URL: 'postgres://u@h/d', APP_ROLES: 'http' };
+  const untouched = loadConfig(base).timings;
+  expect(loadConfig({ ...base, ...FAST_TIMINGS, ...SHIPPED_TIMINGS }).timings).toEqual(untouched);
+  expect(loadConfig({ ...base, ...FAST_TIMINGS }).timings).not.toEqual(untouched); // the timings of the specs are not the shipped ones: the override matters
 });

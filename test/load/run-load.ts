@@ -4,7 +4,7 @@
 // (Markdown, and a JSON twin). Exit code 0: a valid run. 1: an invalid one (a divergence, or errors). 2: it could not run.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { bootSuite, type Suite } from '../concurrency/_setup';
+import { bootSuite, FAST_TIMINGS, type Suite } from '../concurrency/_setup';
 import { ApiClient } from '../support/api-client';
 import { waitForPg } from '../support/compose-wait';
 import { openFixtureDatabase } from '../support/fixtures/ledger-seed';
@@ -42,7 +42,12 @@ export interface LoadConfig {
   databaseUrl?: string;
   entry?: string; // the entry of the app when it is not at src/main.ts
   infra?: InfraTargets; // what L-5 to L-8 need; without it they are not run
+  note?: string; // one more sentence for the method section of the report: what the caller knows about the system it started
 }
+
+// The suite of the specs shortens the waits of the app (the polls of the outbox, of the pending transactions and of SQS) so that a spec does not
+// sit through them. A load run measures the service as it ships: the same variables, empty, which the configuration reads as not set.
+export const SHIPPED_TIMINGS: Record<string, string> = Object.fromEntries(Object.keys(FAST_TIMINGS).map((name) => [name, '']));
 
 const USAGE = 'usage: bun run test:load [--profile smoke|full] [--out docs/LOAD-TEST.md] [--results-dir load-results] [--stub [--stub-corrupt]] [--urls http://a,http://b --database-url postgres://...] [--entry src/main.ts]';
 
@@ -253,6 +258,7 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
         `Perfil ${cfg.profile}: ${plan.length} fases. Semente do gerador: ${SEED} mais o índice da fase, o que repete a sequência de requisições (não os tempos).`,
         cfg.profile === 'smoke' ? 'A taxa do laço aberto é fixa em 100 req/s: o perfil smoke não procura a saturação.' : 'As taxas do laço aberto são 60% e 80% da maior vazão das fases fechadas de L-1.',
         'As carteiras de cada fase são só dela; o registro do cliente é o de todas as fases.',
+        ...(cfg.note ? [cfg.note] : []),
       ].join(' '),
       phases,
       infra,
@@ -281,8 +287,14 @@ async function main(argv: string[]): Promise<number> {
   try {
     if (!cfg.stub && !cfg.baseUrls) {
       // on its own system: the processes, the database and the queues of the test infrastructure, with the proxies L-7 and L-8 need
-      suite = await bootSuite({ instances: 3, proxies: true, entry: cfg.entry });
-      cfg = { ...cfg, baseUrls: suite.cluster.instances.map((instance) => instance.baseUrl), databaseUrl: suite.db.url, infra: { queues: suite.queues, sqsProxy: suite.proxies!.sqs, pgProxy: suite.proxies!.pg } };
+      suite = await bootSuite({ instances: 3, proxies: true, entry: cfg.entry, env: SHIPPED_TIMINGS });
+      cfg = {
+        ...cfg,
+        baseUrls: suite.cluster.instances.map((instance) => instance.baseUrl),
+        databaseUrl: suite.db.url,
+        infra: { queues: suite.queues, sqsProxy: suite.proxies!.sqs, pgProxy: suite.proxies!.pg },
+        note: 'A aplicação são três processos com todos os papéis e a configuração padrão do serviço: os tempos reduzidos que a suíte de testes usa não se aplicam aqui. O Postgres e o LocalStack são os da infraestrutura de teste, atrás de proxies TCP que as fases L-7 e L-8 cortam.',
+      };
     }
     const result = await runLoad(cfg);
     console.log(`report: ${cfg.outPath}\nresults: ${jsonPathFor(cfg, result.startedAt)}\n${result.ok ? 'valid run' : 'INVALID run: see the report'}`);
