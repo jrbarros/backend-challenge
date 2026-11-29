@@ -1,5 +1,6 @@
-// The events of one aggregate, sent to the events queue. What SQS says about each of them is all that is known: `Successful` is the only proof of
-// delivery, and anything else is not delivered, so it is tried again, unless it is the event itself that cannot ever be sent.
+// One call to the events queue: up to ten events, of one aggregate or of several, each in the message group of its own aggregate and in the order
+// it was given. What SQS says about each of them is all that is known: `Successful` is the only proof of delivery, and anything else is not
+// delivered, so it is tried again, unless it is the event itself that cannot ever be sent.
 import { SendMessageBatchCommand, SendMessageCommand, type SQSClient } from '@aws-sdk/client-sqs';
 import type { ClaimedEvent } from '../infrastructure/outbox-claim.repository';
 
@@ -26,7 +27,7 @@ export class BatchSender {
     private readonly queueUrl: string,
   ) {}
 
-  async send(aggregateId: string, events: ClaimedEvent[]): Promise<SendOutcome> {
+  async send(events: ClaimedEvent[]): Promise<SendOutcome> {
     const outcome: SendOutcome = { successful: [], retry: [], permanent: [] };
     const sendable: { event: ClaimedEvent; body: string }[] = [];
     for (const event of events) {
@@ -41,7 +42,7 @@ export class BatchSender {
       const answer = await this.client.send(
         new SendMessageBatchCommand({
           QueueUrl: this.queueUrl,
-          Entries: sendable.map(({ event, body }, i) => ({ Id: String(i), MessageBody: body, MessageGroupId: aggregateId, MessageDeduplicationId: event.id })),
+          Entries: sendable.map(({ event, body }, i) => ({ Id: String(i), MessageBody: body, MessageGroupId: event.aggregateId, MessageDeduplicationId: event.id })),
         }),
       );
       const said = new Set<string>();
@@ -60,26 +61,32 @@ export class BatchSender {
         if (!said.has(String(i))) outcome.retry.push(event.id);
       });
     } catch (error) {
-      if (isSenderFault(error)) await this.oneByOne(aggregateId, sendable, outcome);
+      if (isSenderFault(error)) await this.oneByOne(sendable, outcome);
       else outcome.retry.push(...sendable.map(({ event }) => event.id)); // a timeout, a connection, a 5xx, a throttle: nothing is known to have been accepted
     }
     return outcome;
   }
 
   // The request as a whole was refused for what it said: find which event is the offender by sending them alone, in order. A transient failure
-  // stops it: what is left stays for the next claim, in order, and nothing is sent past an event that has to wait.
-  private async oneByOne(aggregateId: string, sendable: { event: ClaimedEvent; body: string }[], outcome: SendOutcome): Promise<void> {
-    for (const [i, { event, body }] of sendable.entries()) {
+  // holds back the rest of its own aggregate (what is left of it stays for the next claim, in order: nothing is sent past an event that has to
+  // wait) and nothing of another.
+  private async oneByOne(sendable: { event: ClaimedEvent; body: string }[], outcome: SendOutcome): Promise<void> {
+    const held = new Set<string>();
+    for (const { event, body } of sendable) {
+      if (held.has(event.aggregateId)) {
+        outcome.retry.push(event.id);
+        continue;
+      }
       try {
-        await this.client.send(new SendMessageCommand({ QueueUrl: this.queueUrl, MessageBody: body, MessageGroupId: aggregateId, MessageDeduplicationId: event.id }));
+        await this.client.send(new SendMessageCommand({ QueueUrl: this.queueUrl, MessageBody: body, MessageGroupId: event.aggregateId, MessageDeduplicationId: event.id }));
         outcome.successful.push(event.id);
       } catch (error) {
         if (isSenderFault(error)) {
           outcome.permanent.push({ id: event.id, code: codeOf(error) });
           continue;
         }
-        outcome.retry.push(...sendable.slice(i).map((rest) => rest.event.id));
-        return;
+        held.add(event.aggregateId);
+        outcome.retry.push(event.id);
       }
     }
   }

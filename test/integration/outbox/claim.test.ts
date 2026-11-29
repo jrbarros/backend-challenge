@@ -1,7 +1,7 @@
 // The claim of the publisher in SQL (plan 6, task 1): one statement in autocommit that takes the contiguous pending prefix of each aggregate,
 // stamps it with a lease, and lets the publisher mark, retry or fail what it sent. Real Postgres, as the runtime role.
 import { expect } from 'bun:test';
-import { OutboxClaimRepository } from '../../../src/modules/messaging/infrastructure/outbox-claim.repository';
+import { CLAIM_SQL, OutboxClaimRepository } from '../../../src/modules/messaging/infrastructure/outbox-claim.repository';
 import { useAppDb } from '../../support/app-db';
 import { uuid } from '../../support/builders';
 import { needs } from '../../support/caps';
@@ -173,3 +173,21 @@ needs('schema')('the claim never takes an event of a transaction that has not co
   });
   expect(idsOf(await repo.claim(claimOf()))).toEqual([id]);
 });
+
+// Found by the load run: a claim took longer the deeper the backlog was, because it sorted every pending event of the wallets it picked.
+needs('schema')('the claim reads of each wallet only what it may take: with 20 000 pending events of one wallet it takes ten of them, and its plan has no sequential scan of the outbox', async () => {
+  const { repo, owner } = await fresh();
+  const hot = uuid();
+  await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select gen_random_uuid(), $1, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 20000) g`, [hot]);
+  await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select gen_random_uuid(), md5((g % 200)::text)::uuid, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 1000) g`);
+  await owner.query('analyze outbox_messages');
+  let at = 0;
+  const literals = ['100', '10', '100', `'${uuid()}'`, '30000'];
+  const [explained] = await owner.query<{ 'QUERY PLAN': unknown }>(`explain (format json) ${CLAIM_SQL.replace(/\?/g, () => literals[at++]!)}`);
+  const plan = JSON.stringify(explained!['QUERY PLAN']);
+  expect(plan).toContain('ix_outbox_pending'); // each wallet is read through the index of its pending events
+  expect(plan).not.toContain('"Node Type":"Seq Scan"');
+  const claimed = await repo.claim(claimOf());
+  expect(claimed.filter((e) => e.aggregateId === hot)).toHaveLength(10);
+  expect(claimed).toHaveLength(100);
+}, 60_000);

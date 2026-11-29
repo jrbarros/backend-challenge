@@ -104,12 +104,12 @@ export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: s
     } else {
       if (effect !== 0n) {
         applyEffect(wallet, effect, transactionId);
-        lost = ++applied === o.lostAnswerAt;
         if (o.duplicateEffectAt !== undefined && ++effects === o.duplicateEffectAt && wallet.balance + effect >= 0n) {
           const again = crypto.randomUUID();
           applyEffect(wallet, effect, again);
           txRows.push({ ...row, id: again, externalId: `${row.externalId}-again`, key: `${key}-again`, status: 'PROCESSED', resultBalance: text(wallet.balance) });
         }
+        lost = ++applied === o.lostAnswerAt;
       }
       if (reference) reference.reversed = true;
       processed.set(`${b.providerId}:${b.externalTransactionId}`, { id: transactionId, walletId: wallet.id, effect, reversed: false });

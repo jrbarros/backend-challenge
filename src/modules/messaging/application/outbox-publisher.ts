@@ -1,6 +1,6 @@
-// The publisher of the outbox (README section 11, DESIGN 6.8). It sends what the financial transactions committed, never from inside one: a cycle
-// claims events in a statement of its own (a lease on the contiguous pending prefix of each aggregate), sends them outside any transaction with
-// SendMessageBatch, and then marks what SQS accepted, reschedules what it did not and fails what can never be sent. A publisher that dies leaves a
+// The publisher of the outbox (README section 11, DESIGN 6.8, ADR 0008 and 0011). It sends what the financial transactions committed, never from
+// inside one: a cycle claims events in a statement of its own (a lease on the contiguous pending prefix of each aggregate), sends them outside any
+// transaction with SendMessageBatch, and then marks what SQS accepted, reschedules what it did not and fails what can never be sent. A publisher that dies leaves a
 // lease that expires and the next one sends the same events again: a duplicate, which the consumer of the events removes by eventId.
 import { GetQueueAttributesCommand, type SQSClient } from '@aws-sdk/client-sqs';
 import { ConfigError, type Config } from '../../../config/config';
@@ -25,8 +25,10 @@ export interface CycleResult {
   failed: number;
 }
 
+const SQS_BATCH_ENTRIES = 10; // what one SendMessageBatch takes
 const ERROR_BACKOFF_MIN_MS = 200;
 const ERROR_BACKOFF_MAX_MS = 5_000;
+const NOTHING_PUBLISHED = 'nothing published'; // what the loop remembers of a cycle that sent nothing, so it is said once
 
 export class OutboxPublisher {
   private stopping = false;
@@ -57,22 +59,26 @@ export class OutboxPublisher {
 
     const groups = new Map<string, ClaimedEvent[]>();
     for (const event of events) groups.set(event.aggregateId, [...(groups.get(event.aggregateId) ?? []), event]); // already in (aggregate, seq) order
-    const calls = [...groups.entries()];
+    // Whole aggregates are packed into calls of up to ten entries, which is what SendMessageBatch takes. The events of an aggregate are never
+    // split across two calls, so their order is the order inside one call; and with many wallets a call is not spent on one or two events.
+    const calls: ClaimedEvent[][] = [];
+    for (const group of groups.values()) {
+      const last = calls.at(-1);
+      if (last && last.length + group.length <= SQS_BATCH_ENTRIES) last.push(...group);
+      else calls.push([...group]);
+    }
     let next = 0;
     const worker = async () => {
-      for (let i = next++; i < calls.length; i = next++) {
-        const [aggregateId, group] = calls[i]!;
-        await this.sendAndMark(aggregateId, group, token, result);
-      }
+      for (let i = next++; i < calls.length; i = next++) await this.sendAndMark(calls[i]!, token, result);
     };
-    // the calls of different aggregates run at the same time, a few at a time; the events of one aggregate are one call and keep their order
+    // the calls run at the same time, a few at a time
     await Promise.all(Array.from({ length: Math.min(t.outboxParallelism, calls.length) }, worker));
     return result;
   }
 
-  private async sendAndMark(aggregateId: string, group: ClaimedEvent[], token: string, result: CycleResult): Promise<void> {
+  private async sendAndMark(call: ClaimedEvent[], token: string, result: CycleResult): Promise<void> {
     const started = performance.now();
-    const outcome: SendOutcome = await this.d.sender.send(aggregateId, group);
+    const outcome: SendOutcome = await this.d.sender.send(call);
     this.d.metrics.outboxBatchSend.observe((performance.now() - started) / 1000);
     // sent and not yet marked: the window in which a crash leaves a duplicate for the next owner of the lease
     if (outcome.successful.length > 0) this.d.faults.hit('crash_after_send_before_mark');
@@ -98,6 +104,15 @@ export class OutboxPublisher {
     while (!this.stopping) {
       try {
         const cycle = await this.runOnce();
+        if (cycle.claimed > 0 && cycle.published === 0 && cycle.failed === 0) {
+          // Nothing of what it claimed was taken: the queue is not there. Each event has its own backoff, but with a backlog there are always
+          // others that are due, and going through all of them, claiming and rescheduling, is a load on the database that sends nothing.
+          if (lastError !== NOTHING_PUBLISHED) log.warn({ event: 'outbox_nothing_published' });
+          lastError = NOTHING_PUBLISHED;
+          backoffMs = backoffMs === 0 ? ERROR_BACKOFF_MIN_MS : Math.min(backoffMs * 2, ERROR_BACKOFF_MAX_MS);
+          await this.sleep(backoffMs);
+          continue;
+        }
         backoffMs = 0;
         lastError = '';
         if (cycle.claimed > 0) continue; // there may be more: no wait

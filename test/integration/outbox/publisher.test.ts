@@ -201,6 +201,44 @@ needs('outbox')('an events queue that is out leaves the rows pending, with their
   expect(new Set(received.map((e) => e.eventId))).toEqual(new Set(ids));
 });
 
+// Found by the load run too: one call for each wallet, with many wallets, is a call for one or two events, and the publishers fell behind.
+needs('outbox')('a claim over many wallets goes in calls of ten entries: a hundred events of a hundred wallets are ten calls, and the events of one wallet are never split across two', async () => {
+  const b = await bed();
+  const { publisher, metrics } = b.publisher();
+  const calls = () => counter(metrics, 'outbox_batch_send_seconds_count');
+  const ids: string[] = [];
+  for (let i = 0; i < 100; i++) ids.push(await write(b.owner, uuid()));
+  expect(await publisher.runOnce()).toEqual({ claimed: 100, published: 100, retried: 0, failed: 0 });
+  expect(await calls()).toBe(10);
+  // three wallets of six events: 18 entries would fit in two calls, but a wallet stays whole, and two of them (12 entries) do not fit in one
+  for (const wallet of [uuid(), uuid(), uuid()]) for (let k = 0; k < 6; k++) ids.push(await write(b.owner, wallet));
+  expect(await publisher.runOnce()).toEqual({ claimed: 18, published: 18, retried: 0, failed: 0 });
+  expect(await calls()).toBe(13);
+  const received = await pollForAllEvents(b.queues.events, ids, { timeoutMs: 30_000 });
+  for (const [, events] of groupBy(firstDeliveries(received), (e) => e.aggregateId)) {
+    const versions = events.map((e) => e.data.walletVersion as number);
+    expect(versions).toEqual([...versions].sort((x, y) => x - y)); // and each wallet arrives in its order
+  }
+}, 60_000);
+
+// Found by the load run: with the queue cut and a backlog of tens of thousands, each event waits its own backoff but there are always others that
+// are due, so a publisher went through the backlog at full speed, claiming and rescheduling, and HTTP paid for it in the database.
+needs('outbox')('with the events queue out and a backlog larger than a claim, a publisher does not go through the backlog at full speed: a cycle that publishes nothing is followed by a pause that grows, and everything is sent when the queue is back', async () => {
+  const b = await bed({ viaProxy: true });
+  const ids: string[] = [];
+  for (let i = 0; i < 400; i++) ids.push(await write(b.owner, uuid())); // 400 wallets of one event: with a claim of 20 there is always something due
+  b.proxy!.setMode('drop');
+  const cycles: number[] = [];
+  const started = performance.now();
+  b.publisher({ env: { OUTBOX_CLAIM_BATCH: '20' }, onClaim: (events) => void (events.length > 0 && cycles.push(Math.round(performance.now() - started))) }).publisher.start();
+  await Bun.sleep(3_000);
+  // 200 ms, then twice as long each time: cycles at about 0, 0.2, 0.6 and 1.4 s, and the next past 3 s. Without the pause there are dozens.
+  expect({ cycles, enough: cycles.length >= 3, few: cycles.length <= 6 }).toEqual({ cycles, enough: true, few: true });
+  b.proxy!.setMode('forward');
+  const received = await pollForAllEvents(b.queues.events, ids, { timeoutMs: 60_000 });
+  expect(new Set(received.map((e) => e.eventId))).toEqual(new Set(ids));
+}, 120_000);
+
 needs('outbox')('runOnce claims, sends and marks one cycle and says how it went; stop finishes the cycle and a second stop is harmless', async () => {
   const b = await bed();
   const aggregate = uuid();

@@ -14,9 +14,11 @@ export interface ClaimedEvent {
 
 // The heads: the lowest pending seq of each aggregate, when it is due and not leased (a head that waits or is held holds back its whole
 // aggregate: nothing is ever claimed past it), locked with SKIP LOCKED so two claimers never take the same one. The prefix: from each head, the
-// pending events of its aggregate in seq order, up to `maxPerAggregate`, cut at the first one that is not eligible (not due, or leased), so a
-// later event never goes before an earlier one that has to wait. The lot is cut to `maxTotal` by seq, which keeps a prefix of every aggregate.
-const CLAIM = `
+// next `maxPerAggregate` pending events of its aggregate in seq order, read through the index of the pending events, so the work is the same
+// however deep the backlog of that aggregate is (the first version sorted every pending event of the aggregates it picked: the load run found a
+// claim that grew with the backlog). It is cut at the first event that is not eligible (not due, or leased), so a later event never goes before
+// an earlier one that has to wait. The lot is cut to `maxTotal` by seq, which keeps a prefix of every aggregate.
+export const CLAIM_SQL = `
 with heads as (
   select o.id, o.aggregate_id
     from outbox_messages o
@@ -29,14 +31,17 @@ with heads as (
    for update of o skip locked
 ), prefix as (
   select p.id, p.aggregate_id, p.seq,
-         row_number() over w as n,
-         bool_and(p.next_attempt_at <= now() and (p.locked_until is null or p.locked_until <= now())) over w as eligible
-    from outbox_messages p
-   where p.aggregate_id in (select aggregate_id from heads)
-     and p.published_at is null and p.failed_at is null
-  window w as (partition by p.aggregate_id order by p.seq)
+         bool_and(p.next_attempt_at <= now() and (p.locked_until is null or p.locked_until <= now())) over (partition by p.aggregate_id order by p.seq) as eligible
+    from heads h
+   cross join lateral (
+     select q.id, q.aggregate_id, q.seq, q.next_attempt_at, q.locked_until
+       from outbox_messages q
+      where q.aggregate_id = h.aggregate_id and q.published_at is null and q.failed_at is null
+      order by q.seq
+      limit ?
+   ) p
 ), chosen as (
-  select id from prefix where eligible and n <= ? order by seq limit ?
+  select id from prefix where eligible order by seq limit ?
 ), claimed as (
   update outbox_messages o
      set lease_token = ?::uuid, locked_until = now() + (? * interval '1 millisecond')
@@ -62,7 +67,7 @@ export class OutboxClaimRepository {
   constructor(private readonly db: Database) {}
 
   async claim(o: { token: string; leaseMs: number; maxTotal: number; maxPerAggregate: number }): Promise<ClaimedEvent[]> {
-    const rows = await this.db.query<Row>(CLAIM, [o.maxTotal, o.maxPerAggregate, o.maxTotal, o.token, o.leaseMs]);
+    const rows = await this.db.query<Row>(CLAIM_SQL, [o.maxTotal, o.maxPerAggregate, o.maxTotal, o.token, o.leaseMs]);
     return rows.map((r) => ({ id: r.id, aggregateId: r.aggregate_id, seq: r.seq_text, eventType: r.event_type, payload: r.payload, attempts: r.attempts }));
   }
 
