@@ -24,7 +24,17 @@ needs('submit', 'outbox', 'fault-hooks')('C-6 two publishers on one outbox lose 
 
     const run = uuid();
     const wallets = await Promise.all(range(20).map(() => openWallet(apis[0]!, '100.00')));
-    const responses = await Promise.all(wallets.flatMap((w, wi) => range(10).map((k) => apis[0]!.submit(bet(w, '1.00', `c6-${run}-${wi}-${k}`)))));
+    // The ten bets of a wallet one after the other, the twenty wallets side by side. Two hundred connections opened at once to one process
+    // overflow its accept queue (128 on macOS) as soon as it is a few milliseconds slow, and the kernel refuses the rest: nothing of the outbox.
+    const perWallet = await Promise.all(
+      wallets.map(async (w, wi) => {
+        const answers: Awaited<ReturnType<(typeof apis)[number]['submit']>>[] = [];
+        for (const k of range(10)) answers.push(await apis[0]!.submit(bet(w, '1.00', `c6-${run}-${wi}-${k}`)));
+        return answers;
+      }),
+    );
+    const responses = perWallet.flat();
+    expect(responses).toHaveLength(200);
     expect(responses.filter((r) => r.status !== 201)).toEqual([]); // 200 BETs over 20 wallets
 
     // the fault really happened: one publisher died by SIGKILL after it sent a batch and before it marked it
