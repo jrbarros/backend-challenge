@@ -81,6 +81,7 @@ function phaseTable(p: PhaseReport, o: { heading: boolean } = { heading: true })
       ['p99', withUnit(p.p99, 'ms')],
       ['p99.9', withUnit(p.p999, 'ms')],
       ['máximo', withUnit(p.max, 'ms')],
+      ...(p.scheduleLagMs === undefined ? [] : [['Atraso máximo do gerador', withUnit(p.scheduleLagMs, 'ms')] as [string, string]]),
       ['Taxa de erro', percent(p.errorRate)],
       ['503 (contrapressão)', count(p.byKind.backpressure)],
       ['422 (negócio)', count(p.byKind.business)],
@@ -90,9 +91,14 @@ function phaseTable(p: PhaseReport, o: { heading: boolean } = { heading: true })
       ],
       'Métrica',
     ),
+    // counted from the planned instant, a request that left late carries the generator's delay: said in so many words when it is large
+    ...(p.scheduleLagMs !== undefined && p.scheduleLagMs >= LATE_GENERATOR_MS
+      ? ['', `**O gerador atrasou até ${(p.scheduleLagMs / 1000).toFixed(1)} s em relação ao plano nesta fase: os percentis incluem esse atraso, que é do gerador e não do serviço.**`]
+      : []),
   ].join('\n');
 }
 
+const LATE_GENERATOR_MS = 1_000;
 const one = (n: number, singular: string, plural: string) => `${n} ${n === 1 ? singular : plural}`;
 function unknownOutcomes(s: Settled): string {
   if (s.asked === 0) return 'Nenhuma requisição ficou sem desfecho definitivo.';

@@ -6,7 +6,7 @@ import { MetricSeries, parsePrometheus } from './lib/scrape';
 import { PhaseRecorder } from './lib/recorder';
 import { loadConfig } from '../../src/config/config';
 import { FAST_TIMINGS } from '../concurrency/_setup';
-import { bestSaturation, isValidRun, paramsOf, parseArgs, phaseReport, profilePlan, serverNumbers, SHIPPED_TIMINGS } from './run-load';
+import { isValidRun, paramsOf, parseArgs, phaseReport, profilePlan, serverNumbers, SHIPPED_TIMINGS, sustainableSaturation } from './run-load';
 
 test('parseArgs: with nothing it is the full profile, written to docs/LOAD-TEST.md and load-results', () => {
   expect(parseArgs([])).toEqual({ profile: 'full', outPath: 'docs/LOAD-TEST.md', resultsDir: 'load-results', stub: false, stubCorrupt: false });
@@ -85,11 +85,16 @@ test('a run is valid when the reconciliation is and no phase had an error', () =
   expect(isValidRun({ ok: true }, [{ errorRate: 0 }, { errorRate: 0.0001 }])).toBe(false);
 });
 
-test('the saturation is the best of the closed phases, and the first measurement replaces the unknown', () => {
-  expect(bestSaturation(Number.NaN, 800)).toBe(800);
-  expect(bestSaturation(800, 1_200)).toBe(1_200);
-  expect(bestSaturation(1_200, 900)).toBe(1_200);
-  expect(bestSaturation(Number.NaN, 0)).toBe(0);
+// A closed loop can go faster than the system keeps up with, for a while: the events are left for later and the outbox falls behind. A rate
+// taken from such a phase is one the system does not sustain, and an open loop at 80% of it queues without end (found by the bench in
+// containers: 1 221 requests a second with the outbox 20 s behind, and an open phase at 977 that ended in timeouts).
+test('the saturation is the best throughput of the closed phases in which the outbox kept up, and the best of all when none did', () => {
+  expect(sustainableSaturation([])).toBeNaN(); // nothing measured yet: the open phases have no rate to take a share of
+  expect(sustainableSaturation([{ throughputOk: 800, maxOutboxLagS: 0.7 }])).toBe(800);
+  expect(sustainableSaturation([{ throughputOk: 1_161, maxOutboxLagS: 0.7 }, { throughputOk: 1_221, maxOutboxLagS: 20.6 }, { throughputOk: 944, maxOutboxLagS: 50.5 }])).toBe(1_161);
+  expect(sustainableSaturation([{ throughputOk: 700, maxOutboxLagS: 1 }, { throughputOk: 900, maxOutboxLagS: 5 }, { throughputOk: 1_000, maxOutboxLagS: 5.1 }])).toBe(900); // five seconds is still keeping up
+  expect(sustainableSaturation([{ throughputOk: 1_221, maxOutboxLagS: 20.6 }, { throughputOk: 944, maxOutboxLagS: 50.5 }])).toBe(1_221); // none kept up: the best there is
+  expect(sustainableSaturation([{ throughputOk: 500, maxOutboxLagS: Number.NaN }, { throughputOk: 400, maxOutboxLagS: 30 }])).toBe(500); // a system that does not say its lag is taken at its word
 });
 
 test('the server numbers of a phase are how much the lock timeouts grew and the worst lag it saw, and NaN when the system did not say', () => {

@@ -258,3 +258,15 @@ test('the infrastructure numbers are in the sentence that names them, and a drai
   expect(md).toContain('até /health/ready responder 200: 1.5 s.');
   expect(md).toContain('até o backlog voltar ao nível de antes do corte: 22.5 s.');
 });
+
+// In an open loop the latency of a request is counted from the instant it was meant to leave. When the generator itself cannot keep its plan
+// (its one thread is busy), that delay is in every percentile, and it is the generator's, not the service's: the report has to say so.
+test('an open phase says how late the generator was, a closed one does not, and a late generator is flagged', () => {
+  const onTime = renderReport(result({ phases: [phase('L-1 muitas wallets'), phase('L-1 aberto', { mode: 'open', params: '300 req/s', scheduleLagMs: 3.2 })] }));
+  expect(onTime).toContain('| Atraso máximo do gerador | 3.2 ms |');
+  expect(onTime.split('| Atraso máximo do gerador |')).toHaveLength(2); // only the open phase has the row
+  expect(onTime).not.toContain('O gerador atrasou');
+  const late = renderReport(result({ phases: [phase('L-1 aberto', { mode: 'open', params: '1000 req/s', scheduleLagMs: 6_480 })] }));
+  expect(late).toContain('| Atraso máximo do gerador | 6480.0 ms |');
+  expect(late).toContain('**O gerador atrasou até 6.5 s em relação ao plano nesta fase: os percentis incluem esse atraso, que é do gerador e não do serviço.**');
+});

@@ -28,7 +28,9 @@ export interface Scenario {
   next(ctx: LoadContext): { body: SubmitBody; key?: string; expectConflict?: boolean; refKind?: string };
   observe?(ctx: LoadContext, sent: Sent, outcome: Outcome): void; // what came back, for a scenario that builds on it (a reversal needs a confirmed BET)
 }
-export type PhaseResult = { name: string; mode: 'open' | 'closed'; durationMs: number } & Summary;
+// `scheduleLagMs`: in an open phase, the most the generator itself was late against its plan. The latency of an open phase is counted from the
+// planned instant, so a generator that cannot keep up puts its own delay into every percentile; a closed phase has no plan.
+export type PhaseResult = { name: string; mode: 'open' | 'closed'; durationMs: number; scheduleLagMs?: number } & Summary;
 
 export const defaultKey = (b: { providerId: string; externalTransactionId: string }) => `${b.providerId}:${b.externalTransactionId}`;
 
@@ -89,7 +91,7 @@ export async function runPhase(o: {
   const durationMs = o.warmupMs + o.steadyMs + o.cooldownMs;
   if (o.load.mode === 'open') {
     const pending = new Set<Promise<void>>();
-    await runOpenLoop({
+    const loop = await runOpenLoop({
       ratePerSec: o.load.ratePerSec,
       durationMs,
       send: (intendedAt) => {
@@ -100,6 +102,7 @@ export async function runPhase(o: {
       },
     });
     await Promise.allSettled(pending); // the loop does not wait for answers; the phase does
+    return { name: scenario.name, mode: o.load.mode, durationMs: o.steadyMs, scheduleLagMs: loop.maxScheduleLagMs, ...recorder.summary(o.steadyMs) };
   } else {
     await runClosedLoop({ concurrency: o.load.concurrency, durationMs, send: () => one(performance.now()) });
   }

@@ -6,6 +6,34 @@
 # Nothing here is for production. The generator is given the socket of Docker, which is the control of every container of this machine:
 # it uses it to take the queue off the network (L-7) and to pause Postgres (L-8).
 name: wagering-load
+
+x-service: &service
+  image: wagering:local
+  init: true
+  environment: &service-environment
+    NODE_ENV: production
+    PORT: "3000"
+    APP_ROLES: ${LOAD_APP_ROLES:-http,consumer,publisher,worker}
+    DATABASE_URL: postgres://wagering_app:${APP_DB_PASSWORD}@postgres:5432/wagering
+    AWS_ENDPOINT_URL: http://localstack:4566
+    AWS_REGION: us-east-1
+    AWS_ACCESS_KEY_ID: test
+    AWS_SECRET_ACCESS_KEY: test
+    SQS_COMMAND_QUEUE_URL: http://localstack:4566/000000000000/wager-transactions.fifo
+    SQS_DLQ_URL: http://localstack:4566/000000000000/wager-transactions-dlq.fifo
+    SQS_EVENTS_QUEUE_URL: http://localstack:4566/000000000000/wager-events.fifo
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    localstack: { condition: service_healthy }
+  healthcheck:
+    test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/health/ready').catch(() => undefined); process.exit(r?.ok ? 0 : 1)"]
+    interval: 2s
+    timeout: 5s
+    retries: 30
+  # a line of log for each request is the default of the service: kept, in a driver that does not grow without end
+  logging: { driver: local, options: { max-size: "20m", max-file: "2" } }
+  ulimits: { nofile: { soft: 65536, hard: 65536 } }
+
 services:
   postgres:
     image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
@@ -14,7 +42,8 @@ services:
       POSTGRES_DB: wagering
     # Durable, as the database of a wallet is: fsync and synchronous_commit stay on (the defaults) and the data is on a volume. More memory
     # and rarer checkpoints than the defaults, which are sized for a small machine; the report prints what was in effect.
-    command: postgres -c max_connections=300 -c shared_buffers=1GB -c max_wal_size=4GB
+    # LOAD_PG_FSYNC=off takes the disk out of the measurement, to see what the rest costs: never a way to run a wallet.
+    command: postgres -c max_connections=300 -c shared_buffers=1GB -c max_wal_size=4GB -c fsync=${LOAD_PG_FSYNC:-on}
     volumes: ["pgdata:/var/lib/postgresql"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d wagering -h 127.0.0.1"]
@@ -47,33 +76,21 @@ services:
     restart: "no"
 
   # The service as it ships: every role, the default configuration. Each replica is reached by the name of its container.
+  # LOAD_APP_ROLES=http,consumer,worker with LOAD_PUBLISHERS=n is the other layout: the requests in three replicas, the outbox in n of its own.
   app:
-    image: wagering:local
+    <<: *service
     build: { context: ., target: service }
-    init: true
-    deploy: { replicas: 3 } # the command of the generator, below, names the three
+    deploy:
+      replicas: 3 # the command of the generator, below, names the three
+
+  publisher:
+    <<: *service
+    pull_policy: never
+    deploy:
+      replicas: ${LOAD_PUBLISHERS:-0}
     environment:
-      NODE_ENV: production
-      PORT: "3000"
-      DATABASE_URL: postgres://wagering_app:${APP_DB_PASSWORD}@postgres:5432/wagering
-      AWS_ENDPOINT_URL: http://localstack:4566
-      AWS_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: test
-      AWS_SECRET_ACCESS_KEY: test
-      SQS_COMMAND_QUEUE_URL: http://localstack:4566/000000000000/wager-transactions.fifo
-      SQS_DLQ_URL: http://localstack:4566/000000000000/wager-transactions-dlq.fifo
-      SQS_EVENTS_QUEUE_URL: http://localstack:4566/000000000000/wager-events.fifo
-    depends_on:
-      migrate: { condition: service_completed_successfully }
-      localstack: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/health/ready').catch(() => undefined); process.exit(r?.ok ? 0 : 1)"]
-      interval: 2s
-      timeout: 5s
-      retries: 30
-    # a line of log for each request is the default of the service: kept, in a driver that does not grow without end
-    logging: { driver: local, options: { max-size: "20m", max-file: "2" } }
-    ulimits: { nofile: { soft: 65536, hard: 65536 } }
+      <<: *service-environment
+      APP_ROLES: publisher
 
   # Started by `docker compose run`, never by `up`. Its arguments are those of `bun run test:load`.
   loadgen:
@@ -83,6 +100,9 @@ services:
     init: true
     environment:
       TEST_SQS_ENDPOINT: http://localstack:4566
+      # Bun's fetch keeps 256 requests in flight and makes the rest wait in the client: in an open loop past what the system takes, the
+      # queue would form in the generator, and the system would never be asked for more than 256 things at once nor get to answer 503.
+      BUN_CONFIG_MAX_HTTP_REQUESTS: "8192"
       LOAD_GIT_SHA: ${LOAD_GIT_SHA:-}
       LOAD_GIT_DIRTY: ${LOAD_GIT_DIRTY:-}
       LOAD_DOCKER_VERSION: ${LOAD_DOCKER_VERSION:-}

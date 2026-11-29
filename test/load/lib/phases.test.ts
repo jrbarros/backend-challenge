@@ -149,6 +149,31 @@ test('the open phase measures from the intended instant and the closed one from 
   expect(c.p99).toBeLessThan(100); // one waited, and the others did not
 });
 
+test('an open phase says how late the generator itself was against its plan, and a closed phase has no plan to be late against', async () => {
+  const onTime = await stubbed();
+  await ready(onTime);
+  const open = await runPhase({ scenario: { ...plain(), setup: async () => {} }, ctx: onTime.ctx, warmupMs: 0, steadyMs: 300, cooldownMs: 0, load: { mode: 'open', ratePerSec: 50 } });
+  expect(open.scheduleLagMs).toBeGreaterThanOrEqual(0);
+  expect(open.scheduleLagMs).toBeLessThan(150);
+  // a generator whose thread is taken for 300 ms sends everything planned for that time late
+  const busy = await stubbed();
+  await ready(busy);
+  let blocked = false;
+  const scenario = plain();
+  const stalling = { ...scenario, setup: async () => {}, next: (ctx: Parameters<typeof scenario.next>[0]) => {
+    if (!blocked) {
+      blocked = true;
+      const until = performance.now() + 300;
+      while (performance.now() < until); // the thread of the generator does nothing else meanwhile
+    }
+    return scenario.next(ctx);
+  } };
+  const late = await runPhase({ scenario: stalling, ctx: busy.ctx, warmupMs: 0, steadyMs: 600, cooldownMs: 0, load: { mode: 'open', ratePerSec: 50 } });
+  expect(late.scheduleLagMs).toBeGreaterThanOrEqual(250);
+  const c = await runPhase({ scenario: { ...plain(), setup: async () => {} }, ctx: onTime.ctx, warmupMs: 0, steadyMs: 200, cooldownMs: 0, load: closed(1) });
+  expect(c.scheduleLagMs).toBeUndefined();
+});
+
 test('every request of the open phase gets its answer counted before the phase returns', async () => {
   const { stub, ctx } = await stubbed({ latencyMs: 150 });
   const result = await runPhase({ scenario: plain(), ctx, warmupMs: 0, steadyMs: 300, cooldownMs: 0, load: { mode: 'open', ratePerSec: 50 } });

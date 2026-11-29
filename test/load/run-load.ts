@@ -215,8 +215,16 @@ export const phaseReport = (result: PhaseResult, name: string, load: Load, timin
 });
 // A run is valid when the database is what the client was told and no phase had an error: a 503 and a 422 are answers, not errors.
 export const isValidRun = (reconciliation: { ok: boolean }, phases: { errorRate: number }[]): boolean => reconciliation.ok && phases.every((p) => p.errorRate === 0);
-// The open phases are a share of the best the closed ones did; the first measurement replaces the unknown (NaN).
-export const bestSaturation = (best: number, measured: number): number => Math.max(Number.isFinite(best) ? best : 0, measured);
+// The open phases are a share of what the closed ones showed the system keeps up with: the best throughput among the closed phases in which
+// the outbox was never more than a few seconds behind. A closed loop goes faster than that for a while, by leaving the events for later, and
+// a rate taken from there is one the system does not sustain: an open loop at 80% of it queues without end. When no phase kept up, the best
+// of all; NaN until something was measured.
+const KEPT_UP_LAG_S = 5;
+export function sustainableSaturation(measured: { throughputOk: number; maxOutboxLagS: number }[]): number {
+  if (measured.length === 0) return Number.NaN;
+  const keptUp = measured.filter((m) => !(m.maxOutboxLagS > KEPT_UP_LAG_S)); // a lag that was not reported counts as kept up
+  return Math.max(...(keptUp.length > 0 ? keptUp : measured).map((m) => m.throughputOk));
+}
 // What the system said during one phase: how much the lock timeouts grew, and the worst lag of the outbox it saw.
 export const serverNumbers = (before: MetricSeries, after: MetricSeries): PhaseReport['server'] => ({
   lockConflicts: after.last('wallet_lock_timeouts_total') - before.last('wallet_lock_timeouts_total'),
@@ -235,12 +243,15 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
     // every phase has its own wallets, and the record of the client is the one of all of them
     const record = { outcomes: new OutcomeLedger(), initialBalances: new Map<string, string>(), unsettled: new Map<string, Unsettled>() };
     const contextFor = (index: number) => ({ ...newContext(apis, SEED + index), ...record });
-    const wholeRun = cfg.infra ? new MetricsScraper(metricsUrls, 1_000) : undefined; // L-6 reads the lag of the whole run
+    // L-6 reads the worst lag of the whole run. Every 5 s, not every second as the scraper of each phase: a scrape is two reads of the database
+    // for each instance, and a second scraper at the same pace was a load of its own.
+    const wholeRun = cfg.infra ? new MetricsScraper(metricsUrls, 5_000) : undefined;
     wholeRun?.start();
 
     const plan = profilePlan(cfg.profile);
     const phases: PhaseReport[] = [];
     let saturation = Number.NaN;
+    const measured: { throughputOk: number; maxOutboxLagS: number }[] = [];
     for (const [index, spec] of plan.entries()) {
       const load = spec.load(saturation);
       const scraper = new MetricsScraper(metricsUrls, 1_000);
@@ -248,8 +259,12 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
       scraper.start();
       const result = await runPhase({ scenario: spec.scenario(), ctx: contextFor(index), ...spec.timing, load });
       const after = await scraper.stop();
-      phases.push(phaseReport(result, spec.name, load, spec.timing, serverNumbers(before, after)));
-      if (spec.measuresSaturation) saturation = bestSaturation(saturation, result.throughputOk);
+      const server = serverNumbers(before, after);
+      phases.push(phaseReport(result, spec.name, load, spec.timing, server));
+      if (spec.measuresSaturation) {
+        measured.push({ throughputOk: result.throughputOk, maxOutboxLagS: server.maxOutboxLagS });
+        saturation = sustainableSaturation(measured);
+      }
     }
 
     // shortcut: the infrastructure scenarios below have never run against an app (there is none yet): the first full run settles the probes and the times.
@@ -265,7 +280,7 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
       infra.sqsPath = { messages: 3_000, ...(await runSqsPath({ queues: i.queues, messages: 3_000, sql: target.sql })) };
       infra.outbox = [await runOutboxLag({ scraper: wholeRun, publishers: apis.length })];
       const cut = underLoad(plan.length, 'L-7 queda do SQS', 75_000);
-      const outage = await runSqsOutage({ sqsProxy: i.sqsProxy, cutMs: 60_000, cutAfterMs: 10_000, phase: cut.phase, backlog: pending });
+      const outage = await runSqsOutage({ sqsProxy: i.sqsProxy, cutMs: 60_000, cutAfterMs: 10_000, phase: cut.phase, backlog: pending, pollMs: 1_000 }); // the backlog is counted: once a second is enough
       infra.sqsOutage = { cutMs: 60_000, backlogPeak: outage.backlogPeak, recoveryMs: outage.recoveryMs, phase: outage.phase as PhaseReport };
       const pause = underLoad(plan.length + 1, 'L-8 PG pausado', 40_000);
       const paused = await runPgPause({ pgProxy: i.pgProxy, pauseMs: 10_000, pauseAfterMs: 10_000, phase: pause.phase, ready: async () => (await apis[0]!.health('ready')).status === 200 });
@@ -289,8 +304,9 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
       method: [
         `Alvo: ${target.kind === 'stub' ? 'o stub em memória (sem aplicação, Postgres ou SQS reais)' : `a aplicação em ${target.baseUrls.join(', ')}`}.`,
         `Perfil ${cfg.profile}: ${plan.length} fases. Semente do gerador: ${SEED} mais o índice da fase, o que repete a sequência de requisições (não os tempos).`,
-        cfg.profile === 'smoke' ? 'A taxa do laço aberto é fixa em 100 req/s: o perfil smoke não procura a saturação.' : 'As taxas do laço aberto são 60% e 80% da maior vazão das fases fechadas de L-1.',
+        cfg.profile === 'smoke' ? 'A taxa do laço aberto é fixa em 100 req/s: o perfil smoke não procura a saturação.' : 'As taxas do laço aberto são 60% e 80% da saturação: a maior vazão das fases fechadas de L-1 em que a outbox acompanhou (lag de até 5 s), ou a maior de todas se nenhuma acompanhou. Um laço fechado vai além disso por algum tempo, deixando os eventos para depois, e essa taxa o sistema não sustenta.',
         'As carteiras de cada fase são só dela; o registro do cliente é o de todas as fases.',
+        `O cliente HTTP do gerador mantém até ${Number(process.env.BUN_CONFIG_MAX_HTTP_REQUESTS) || 256} requisições em voo; além disso elas esperam no próprio gerador, e essa espera entra na latência do laço aberto.`,
         ...(cfg.note ? [cfg.note] : []),
       ].join(' '),
       phases,
