@@ -6,6 +6,7 @@ import { OutcomeLedger } from '../../support/outcome-ledger';
 import { runClosedLoop, runOpenLoop } from './loops';
 import { classify, type Outcome } from './outcome';
 import { PhaseRecorder, settle, type Summary } from './recorder';
+import type { Unsettled } from './settle';
 
 export interface LoadContext {
   apis: ApiClient[];
@@ -13,6 +14,7 @@ export interface LoadContext {
   outcomes: OutcomeLedger;
   wallets: { id: string; playerId: string }[];
   initialBalances: Map<string, string>; // the balance each wallet had when the scenario opened it: what the reconciliation starts from
+  unsettled: Map<string, Unsettled>; // by key: the requests whose last answer said nothing definitive, to be asked again before the reconciliation
 }
 export interface Sent {
   body: SubmitBody;
@@ -42,7 +44,7 @@ export function seededRng(seed: number): () => number {
   };
 }
 
-export const newContext = (apis: ApiClient[], seed = 1): LoadContext => ({ apis, rng: seededRng(seed), outcomes: new OutcomeLedger(), wallets: [], initialBalances: new Map() });
+export const newContext = (apis: ApiClient[], seed = 1): LoadContext => ({ apis, rng: seededRng(seed), outcomes: new OutcomeLedger(), wallets: [], initialBalances: new Map(), unsettled: new Map() });
 
 export async function runPhase(o: {
   scenario: Scenario;
@@ -76,6 +78,9 @@ export async function runPhase(o: {
     // a 409 nobody expected: it is an error of the report, and the key keeps the effect of its first request.
     if (!expectConflict && outcome.status !== 409) {
       ctx.outcomes.record({ key, walletId: body.walletId, kind: body.kind, refKind, amount: body.money.amount, status: outcome.status, transactionId: outcome.transactionId, replay: outcome.replay });
+      // a 503 and a connection that died do not say whether the transaction was stored; any other answer settles the key
+      if (outcome.status === 503 || outcome.status === 0) ctx.unsettled.set(key, { body, key, refKind });
+      else ctx.unsettled.delete(key);
     }
     scenario.observe?.(ctx, { body, key, expectConflict }, outcome);
     if (startedAt >= steadyFrom && startedAt < steadyTo) recorder.record(settle(outcome, expectConflict), finishedAt - startedAt);

@@ -7,6 +7,7 @@ import type { PhaseResult } from './phases';
 import type { reconcileRun } from './reconcile';
 import type { runOutboxLag } from './scenarios/outbox-lag';
 import type { runSqsPath } from './scenarios/sqs-path';
+import type { Settled } from './settle';
 
 export interface PhaseReport extends PhaseResult {
   params: string; // the load in words: "8 usuários", "300 req/s"
@@ -29,6 +30,7 @@ export interface LoadResult {
   phases: PhaseReport[];
   infra: InfraReport;
   reconciliation: Awaited<ReturnType<typeof reconcileRun>>;
+  settled: Settled; // the requests with no definitive answer, and what asking again found
   ok: boolean;
 }
 
@@ -91,10 +93,25 @@ function phaseTable(p: PhaseReport, o: { heading: boolean } = { heading: true })
   ].join('\n');
 }
 
-function reconciliation(r: LoadResult['reconciliation']): string {
-  if (r.ok) return `Resultado: **ok**. ${r.wallets} carteiras conferidas contra o registro do cliente, sem divergência.`;
+const one = (n: number, singular: string, plural: string) => `${n} ${n === 1 ? singular : plural}`;
+function unknownOutcomes(s: Settled): string {
+  if (s.asked === 0) return 'Nenhuma requisição ficou sem desfecho definitivo.';
+  return [
+    `${one(s.asked, 'requisição terminou', 'requisições terminaram')} em 503 ou sem resposta, o que não diz se a transação foi gravada.`,
+    'Reenviadas com a mesma chave antes da conferência:',
+    `${one(s.alreadyApplied, 'já estava aplicada', 'já estavam aplicadas')} (o commit tinha acontecido e a resposta se perdeu),`,
+    `${one(s.appliedNow, 'foi aplicada', 'foram aplicadas')} no reenvio,`,
+    `${one(s.rejected, 'foi rejeitada', 'foram rejeitadas')} e`,
+    `${one(s.unresolved, 'continuou', 'continuaram')} sem resposta definitiva.`,
+  ].join(' ');
+}
+
+function reconciliation(r: LoadResult['reconciliation'], settled: Settled): string {
+  if (r.ok) return `Resultado: **ok**. ${r.wallets} carteiras conferidas contra o registro do cliente, sem divergência.\n\n${unknownOutcomes(settled)}`;
   const shown = r.divergences.slice(0, 30);
   return [
+    unknownOutcomes(settled),
+    '',
     `Resultado: **divergente**. ${r.wallets} carteiras conferidas, ${divergences(r.divergences.length)}.`,
     '',
     table(shown.map((d) => [d.rule, d.walletId ?? '', d.detail]), ['Regra', 'Carteira', 'Detalhe']),
@@ -144,7 +161,7 @@ export function renderReport(r: LoadResult): string {
     ENVIRONMENT: environment(r.env),
     METHOD: r.method,
     PHASES: r.phases.map((p) => phaseTable(p)).join('\n\n'),
-    RECONCILIATION: reconciliation(r.reconciliation),
+    RECONCILIATION: reconciliation(r.reconciliation, r.settled),
     INFRA: infra(r.infra),
   };
   return readFileSync(TEMPLATE, 'utf8').replace(/\{\{([A-Z_]+)\}\}/g, (_m, name: string) => fill[name] ?? '');

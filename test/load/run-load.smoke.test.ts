@@ -87,3 +87,20 @@ test.concurrent(
   },
   90_000,
 );
+
+// "Commit done, answer lost": the system applied the request and the client was told 503. A client asks again with the same key, and so does
+// the tool, before it compares anything: otherwise the run is called invalid for something the system did right.
+test.concurrent(
+  'smoke profile against a stub that applies a request and answers 503 is a valid run: the request is sent again with its key and found applied',
+  async () => {
+    const r = await runCli(['--stub-lost-answer']);
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ ok: true, reconciliation: { ok: true, divergences: [] } });
+    expect(r.json.settled).toEqual({ asked: 1, alreadyApplied: 1, appliedNow: 0, rejected: 0, unresolved: 0 });
+    expect(r.report).toContain('execução **VÁLIDA**');
+    expect(r.report).toContain('1 requisição terminou em 503 ou sem resposta');
+    expect(r.report).toContain('1 já estava aplicada');
+  },
+  90_000,
+);

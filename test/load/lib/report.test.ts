@@ -41,6 +41,7 @@ const result = (over: Partial<LoadResult> = {}): LoadResult => ({
   phases: [phase('L-1 muitas wallets'), phase('L-2 wallet quente', { mode: 'open', params: '300 req/s' })],
   infra: {},
   reconciliation: { ok: true, wallets: 200, divergences: [] },
+  settled: { asked: 0, alreadyApplied: 0, appliedNow: 0, rejected: 0, unresolved: 0 },
   ok: true,
   ...over,
 });
@@ -150,6 +151,17 @@ test('an outbox that had nothing pending when the load ended says so: a drain of
   const md = renderReport(result({ infra: { outbox: [{ publishers: 3, maxLagS: 1.1, drainMs: 4, eventsPerSec: 0 }] } }));
   expect(md).toContain('| 3 | 1.1 s | já estava vazia | n/a |');
   expect(md).not.toContain('| 0.0 |');
+});
+
+test('the reconciliation says how many requests ended with no definitive answer and what asking again found', () => {
+  const none = renderReport(result({ settled: { asked: 0, alreadyApplied: 0, appliedNow: 0, rejected: 0, unresolved: 0 } }));
+  expect(none).toContain('Nenhuma requisição ficou sem desfecho definitivo.');
+  const some = renderReport(result({ settled: { asked: 523, alreadyApplied: 2, appliedNow: 519, rejected: 1, unresolved: 1 } }));
+  expect(some).toContain('523 requisições terminaram em 503 ou sem resposta');
+  expect(some).toContain('2 já estavam aplicadas');
+  expect(some).toContain('519 foram aplicadas no reenvio');
+  expect(some).toContain('1 foi rejeitada');
+  expect(some).toContain('1 continuou sem resposta definitiva');
 });
 
 test('with no infrastructure scenarios the section says they were not run', () => {

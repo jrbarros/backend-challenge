@@ -24,6 +24,7 @@ export interface StubOptions {
   stallFirstMs?: number; // every request in the first N ms waits until N ms after the start
   failRate?: number; // the share of requests answered with a 500
   duplicateEffectAt?: number; // the Nth effect (a request that moves money) is applied a second time, as a transaction of its own: a system that holds together and is wrong
+  lostAnswerAt?: number; // the Nth effect is applied and answered 503: a commit whose answer was lost. Sent again with its key, the request is a replay
 }
 
 export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: string; close(): Promise<void>; walletBalances(): Map<string, string>; stallFor(ms: number): void; persist(sql: SqlClient): Promise<void> }> {
@@ -36,6 +37,7 @@ export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: s
   const txRows: TxRow[] = [];
   const entryRows: EntryRow[] = [];
   let effects = 0;
+  let applied = 0;
   let started = performance.now();
   let holdUntil = 0; // stallFor: requests that come in before this instant wait for it
 
@@ -93,6 +95,7 @@ export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: s
     if (!failureCode && wallet.balance + effect < 0n) failureCode = 'INSUFFICIENT_FUNDS';
 
     let status = 201;
+    let lost = false;
     let body: Record<string, unknown>;
     const row: TxRow = { id: transactionId, providerId: b.providerId, externalId: b.externalTransactionId, key, walletId: wallet.id, kind: b.kind, amount: text(amount), currency: b.money!.currency ?? wallet.currency, status: 'REJECTED', failureCode: failureCode ?? null, referenceId: null, resultBalance: null };
     if (failureCode) {
@@ -101,6 +104,7 @@ export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: s
     } else {
       if (effect !== 0n) {
         applyEffect(wallet, effect, transactionId);
+        lost = ++applied === o.lostAnswerAt;
         if (o.duplicateEffectAt !== undefined && ++effects === o.duplicateEffectAt && wallet.balance + effect >= 0n) {
           const again = crypto.randomUUID();
           applyEffect(wallet, effect, again);
@@ -116,6 +120,7 @@ export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: s
     const label = `status="${failureCode ? 'REJECTED' : 'PROCESSED'}",kind="${b.kind}"`;
     transactions.set(label, (transactions.get(label) ?? 0) + 1);
     keys.set(key, { hash, status, body });
+    if (lost) return new Response(JSON.stringify({ errorCode: 'DEPENDENCY_UNAVAILABLE', retryable: true }), { status: 503, headers: { 'content-type': 'application/problem+json', 'retry-after': '1' } });
     return json(status, body);
   }
 

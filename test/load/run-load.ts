@@ -24,6 +24,7 @@ import { runOutboxLag } from './lib/scenarios/outbox-lag';
 import { runPgPause } from './lib/scenarios/pg-pause';
 import { runSqsOutage } from './lib/scenarios/sqs-outage';
 import { runSqsPath } from './lib/scenarios/sqs-path';
+import { settleUnknown, type Unsettled } from './lib/settle';
 import { type MetricSeries, MetricsScraper } from './lib/scrape';
 import { startStubServer } from './stub-server';
 
@@ -38,6 +39,7 @@ export interface LoadConfig {
   resultsDir: string;
   stub: boolean;
   stubCorrupt: boolean;
+  stubLostAnswer?: boolean; // the stub applies one request and answers 503 for it
   baseUrls?: string[]; // the app, when it is not the stub
   databaseUrl?: string;
   entry?: string; // the entry of the app when it is not at src/main.ts
@@ -49,7 +51,7 @@ export interface LoadConfig {
 // sit through them. A load run measures the service as it ships: the same variables, empty, which the configuration reads as not set.
 export const SHIPPED_TIMINGS: Record<string, string> = Object.fromEntries(Object.keys(FAST_TIMINGS).map((name) => [name, '']));
 
-const USAGE = 'usage: bun run test:load [--profile smoke|full] [--out docs/LOAD-TEST.md] [--results-dir load-results] [--stub [--stub-corrupt]] [--urls http://a,http://b --database-url postgres://...] [--entry src/main.ts]';
+const USAGE = 'usage: bun run test:load [--profile smoke|full] [--out docs/LOAD-TEST.md] [--results-dir load-results] [--stub [--stub-corrupt] [--stub-lost-answer]] [--urls http://a,http://b --database-url postgres://...] [--entry src/main.ts]';
 
 export function parseArgs(argv: string[]): LoadConfig {
   const cfg: LoadConfig = { profile: 'full', outPath: 'docs/LOAD-TEST.md', resultsDir: 'load-results', stub: false, stubCorrupt: false };
@@ -82,6 +84,9 @@ export function parseArgs(argv: string[]): LoadConfig {
       case '--stub-corrupt':
         cfg.stubCorrupt = true;
         break;
+      case '--stub-lost-answer':
+        cfg.stubLostAnswer = true;
+        break;
       case '--urls':
         cfg.baseUrls = value(i++)
           .split(',')
@@ -102,6 +107,7 @@ export function parseArgs(argv: string[]): LoadConfig {
     }
   }
   if (cfg.stubCorrupt && !cfg.stub) throw new Error('--stub-corrupt needs --stub');
+  if (cfg.stubLostAnswer && !cfg.stub) throw new Error('--stub-lost-answer needs --stub');
   if (cfg.stub && (cfg.baseUrls || cfg.databaseUrl)) throw new Error('either --stub or --urls with --database-url, not both');
   if ((cfg.baseUrls === undefined) !== (cfg.databaseUrl === undefined)) throw new Error('--urls and --database-url go together');
   return cfg;
@@ -165,7 +171,7 @@ async function openTarget(cfg: LoadConfig): Promise<Target> {
   }
   await waitForPg();
   // 5 ms of latency: the numbers the generator reports must be about that, and a stub with none is 27 thousand requests a second and a database to match
-  const stub = await startStubServer({ latencyMs: 5, duplicateEffectAt: cfg.stubCorrupt ? 25 : undefined });
+  const stub = await startStubServer({ latencyMs: 5, duplicateEffectAt: cfg.stubCorrupt ? 25 : undefined, lostAnswerAt: cfg.stubLostAnswer ? 25 : undefined });
   try {
     const db = await openFixtureDatabase();
     return { kind: 'stub', baseUrls: [stub.baseUrl], sql: db.sql, beforeReconcile: () => stub.persist(db.sql), close: async () => void (await stub.close(), await db.drop()) };
@@ -204,7 +210,7 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
     const apis = target.baseUrls.map((url) => new ApiClient(url));
     const metricsUrls = target.baseUrls.map((url) => `${url}/metrics`);
     // every phase has its own wallets, and the record of the client is the one of all of them
-    const record = { outcomes: new OutcomeLedger(), initialBalances: new Map<string, string>() };
+    const record = { outcomes: new OutcomeLedger(), initialBalances: new Map<string, string>(), unsettled: new Map<string, Unsettled>() };
     const contextFor = (index: number) => ({ ...newContext(apis, SEED + index), ...record });
     const wholeRun = cfg.infra ? new MetricsScraper(metricsUrls, 1_000) : undefined; // L-6 reads the lag of the whole run
     wholeRun?.start();
@@ -244,6 +250,8 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
       await wholeRun.stop();
     }
 
+    // what ended as a 503 or with no answer is asked again, with its key, before anything is compared: the record is of what the client was told in the end
+    const settled = await settleUnknown({ apis, outcomes: record.outcomes, unsettled: record.unsettled });
     await target.beforeReconcile();
     const reconciliation = await reconcileRun(target.sql, record.outcomes, record.initialBalances);
     const env = await captureEnvironment({ sql: target.sql, instances: apis.length, extra: { perfil: cfg.profile, alvo: target.kind } });
@@ -263,6 +271,7 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
       phases,
       infra,
       reconciliation,
+      settled,
       ok: isValidRun(reconciliation, everyPhase),
     };
     mkdirSync(dirname(cfg.outPath), { recursive: true });
