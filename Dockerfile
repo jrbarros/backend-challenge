@@ -1,6 +1,6 @@
 # The image of the service. Bun runs the TypeScript sources as they are, so there is no build step, and the same image runs the one-shot
 # migrator (`bun src/database/migrate.ts up`). The base is pinned by tag and digest: a tag alone can be moved.
-FROM oven/bun:1.3.5-slim@sha256:6111acec4c5a703f2069d6e681967c047920ff2883e7e5a5e64f4ac95ddeb27f
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
 WORKDIR /app
 # the dependencies in a layer of their own: a change in the sources does not install them again
 COPY package.json bun.lock ./

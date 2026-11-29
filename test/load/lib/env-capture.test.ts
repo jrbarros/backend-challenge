@@ -19,7 +19,7 @@ test('captureEnvironment reports fsync and synchronous_commit', async () => {
   expect(info.postgres.synchronousCommit).toBe(await show('synchronous_commit'));
   expect(info.postgres.sharedBuffers).toBe(await show('shared_buffers'));
   expect(info.postgres.maxConnections).toBe(await show('max_connections'));
-  expect(info.postgres.version).toMatch(/^PostgreSQL 16/);
+  expect(info.postgres.version).toMatch(/^PostgreSQL 19/); // the major of docker-compose.test.yml
   expect(info.postgres.fsync).toBe('off'); // the compose stack of the tests: the report must not hide it
 });
 

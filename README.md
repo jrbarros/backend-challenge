@@ -9,11 +9,11 @@ It is a solution to the Jungle Gaming backend challenge, whose statement is `doc
 - **Which test covers which requirement**: `docs/TEST-MATRIX.md`.
 - **The load test and what it does not show**: `docs/LOAD-TEST.md`.
 
-Stack: Bun 1.3, TypeScript (strict), NestJS, PostgreSQL 16, MikroORM 6, SQS (LocalStack), Docker Compose.
+Stack: Bun 1.4, TypeScript (strict), NestJS, PostgreSQL 19, MikroORM 6, SQS (LocalStack), Docker Compose.
 
 ## Run it
 
-Requirements: Docker with Compose, and Bun 1.3 for the tests.
+Requirements: Docker with Compose, and Bun 1.4 for the tests.
 
 ```sh
 cp .env.example .env                                   # two local passwords; .env is not committed
@@ -24,6 +24,8 @@ docker compose ps                                      # each replica has a port
 The migrations run once, as the owner of the database, before any replica starts; the replicas connect as `wagering_app`, a role that cannot change the ledger. Starting the stack again migrates nothing. `docker compose down` stops it and keeps the data; `docker compose down -v` throws the data away.
 
 If the ports 8080 to 8099 or 4566 are taken, set `APP_PORTS` (a range) or `LOCALSTACK_PORT` in `.env`. Changing `APP_DB_PASSWORD` after the first start needs `ALTER ROLE wagering_app PASSWORD '...'` as the owner, because the role gets its password when the migration that creates it runs.
+
+The database is PostgreSQL 19. A volume left by an earlier version of this stack, which ran PostgreSQL 16, stops it from starting: from 18 on the image keeps its data in a directory of its own major and refuses the files of another. `docker compose down -v` removes that volume, with what it holds.
 
 `bun scripts/compose-smoke.ts` does all of this from nothing in a project of its own, checks that the three replicas behave as one service (one bet sent to the three at once is applied once, a command from the queue is applied, the events reach the events queue) and removes everything.
 

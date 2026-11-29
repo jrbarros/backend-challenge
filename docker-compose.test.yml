@@ -1,12 +1,12 @@
 name: wagering-test
 services:
   postgres:
-    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       POSTGRES_PASSWORD: postgres
     command: postgres -c fsync=off -c max_connections=300
     ports: ["55432:5432"]
-    tmpfs: ["/var/lib/postgresql/data"]
+    tmpfs: ["/var/lib/postgresql"] # from 18 on the image keeps its data in /var/lib/postgresql/<major>/docker and refuses a mount at .../data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
       interval: 1s
