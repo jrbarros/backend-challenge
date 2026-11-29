@@ -110,7 +110,8 @@ needs('metrics', 'health')('with Postgres cut, /metrics still answers 200 with t
     expect(/^outbox_lag_seconds /m.test(cut.text)).toBe(false);
     expect(await api.metric('metrics_collect_errors_total')).toBeGreaterThanOrEqual(1);
     const ready = await api.health('ready');
-    expect([ready.status, ready.body.checks.postgres]).toEqual([503, 'down']);
+    expect([ready.status, ready.body.checks.postgres, ready.body.checks['circuit-breaker']]).toEqual([503, 'down', 'open']); // the failed scrape opened the breaker
+    expect(await api.metric('circuit_breaker_open')).toBe(1);
     expect((await api.health('live')).status).toBe(200);
   } finally {
     s.proxies!.pg.setMode('forward');
@@ -118,6 +119,7 @@ needs('metrics', 'health')('with Postgres cut, /metrics still answers 200 with t
   await pollUntil(async () => (await api.health('ready')).status === 200, { timeoutMs: 15_000, intervalMs: 200, description: 'ready after Postgres came back' });
   const back = await scrape(s);
   expect(/^outbox_pending_total \d+$/m.test(back.text)).toBe(true);
+  expect([(await api.health('ready')).body.checks['circuit-breaker'], await api.metric('circuit_breaker_open')]).toEqual(['closed', 0]); // its own probe closed it
   expect([s.cluster.instances[0]!.pid, s.cluster.instances[0]!.exited()]).toEqual([pid, null]); // the same process: nobody restarted it
 });
 
@@ -140,7 +142,13 @@ needs('submit')('the log contract: every line is JSON, no key and no amount of a
 
   const lines = s.cluster.instances[0]!.logs().split('\n').filter((l) => l.trim() !== '');
   expect(lines.length).toBeGreaterThan(0);
-  const parsed = lines.map((line) => JSON.parse(line) as Record<string, unknown>); // a line that is not JSON throws here
+  const parsed = lines.map((line) => {
+    try {
+      return JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      throw new Error(`a line of the log of the instance is not JSON: ${line.slice(0, 240)}`);
+    }
+  });
   expect(parsed.flatMap(keysOf).filter((k) => FORBIDDEN_KEYS.includes(k))).toEqual([]);
   for (const amount of ['9876.54', '4321.10', '4321.20', '4747.47', '7777.77', '8888.123', '5555.55']) expect(lines.filter((l) => l.includes(amount)), amount).toEqual([]);
   expect(parsed.some((l) => l.transactionId === first.body.transactionId && l.walletId === w.id)).toBe(true);

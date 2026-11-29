@@ -33,6 +33,9 @@ export interface DatabaseOptions {
   connectTimeoutMs?: number;
   applicationName?: string;
   onQuery?: (sql: string) => void; // every statement, as the driver sends it (the tests read the order of the statements through it)
+  // Called for every failure that says the database is not there (DbError of kind TRANSIENT_INFRA) from a transaction or a read: what feeds the
+  // circuit breaker. Not for a rule of the schema, a lock that did not come or a deadlock: those are answers of a database that is working.
+  onInfraFailure?: () => void;
 }
 
 const MAX_ATTEMPTS = 3; // a transaction picked as a deadlock victim is run again, new, this many times in all
@@ -102,7 +105,7 @@ export class Database implements Reader {
         if (!isDatabaseError(error)) throw error;
         const failure = toDbError(error);
         if (failure.kind === 'RETRY_TRANSACTION' && attempt < MAX_ATTEMPTS) continue;
-        throw failure;
+        throw this.seen(failure);
       }
     }
   }
@@ -112,7 +115,7 @@ export class Database implements Reader {
     try {
       return (await this.orm.em.getKnex().raw(sql, params as never[])).rows as T[];
     } catch (error) {
-      throw toDbError(error);
+      throw this.seen(toDbError(error));
     }
   }
 
@@ -125,7 +128,7 @@ export class Database implements Reader {
     try {
       return await fn(this.orm.em.fork());
     } catch (error) {
-      throw isDatabaseError(error) ? toDbError(error) : error;
+      throw isDatabaseError(error) ? this.seen(toDbError(error)) : error;
     }
   }
 
@@ -138,18 +141,28 @@ export class Database implements Reader {
     return Object.keys(this.orm.getMetadata().getAll());
   }
 
+  // A failure that says the database is not there is told to whoever listens (the circuit breaker); the error itself goes on.
+  private seen(failure: DbError): DbError {
+    if (failure.kind === 'TRANSIENT_INFRA') this.o.onInfraFailure?.();
+    return failure;
+  }
+
   // Is there a server that answers? A connection of its own, never one of the pool: a frozen server would keep a pooled connection for ever,
-  // and probing it must not use up what the requests need. It is closed, or abandoned, within the timeout.
+  // and probing it must not use up what the requests need. It answers or fails within the timeout, and a failed probe leaves no socket behind.
   async ping(timeoutMs: number): Promise<void> {
     const client = new Client({ connectionString: this.o.databaseUrl, connectionTimeoutMillis: timeoutMs, query_timeout: timeoutMs, application_name: this.o.applicationName });
     client.on('error', () => {});
+    let answered = false;
     try {
       await client.connect();
       await client.query('select 1');
+      answered = true;
     } catch (error) {
       throw toDbError(error);
     } finally {
-      client.end().catch(() => {});
+      // a graceful end waits for a server that may never answer: when the probe failed the socket is destroyed
+      if (answered) client.end().catch(() => {});
+      else (client as unknown as { connection?: { stream?: { destroy(): void } } }).connection?.stream?.destroy();
     }
   }
 

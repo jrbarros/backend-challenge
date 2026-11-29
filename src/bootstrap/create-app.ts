@@ -6,6 +6,7 @@ import { NestFactory } from '@nestjs/core';
 import type { INestApplication } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import type { Config } from '../config/config';
+import { CircuitBreaker } from '../database/circuit-breaker';
 import { Database } from '../database/database';
 import { HealthRegistry } from '../modules/observability/health.registry';
 import { AppMetrics } from '../modules/observability/metrics';
@@ -21,10 +22,13 @@ import { ProcessWagerTransaction } from '../modules/wagering/application/process
 import { WalletAdmission } from '../modules/wagering/application/wallet-admission';
 import { TransactionRepository } from '../modules/wagering/infrastructure/transaction.repository';
 import { ProblemFilter } from '../shared/http/problem.filter';
-import { configureLogger } from '../shared/logger';
+import { configureLogger, log } from '../shared/logger';
 import { type Clock, type IdGenerator, systemClock, uuidV7 } from '../shared/ports';
 import { AppModule } from './app.module';
 import type { Services } from './services';
+
+// What a probe may take to connect and to answer: a dedicated connection, so a frozen server is told apart from a slow one.
+const PROBE_TIMEOUT_MS = 1_500;
 
 export interface CreatedApp {
   app: INestApplication;
@@ -36,6 +40,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
   configureLogger({ level: config.logLevel, instanceId: config.instanceId });
   const t = config.timings;
   const metrics = new AppMetrics();
+  let breaker!: CircuitBreaker; // made right after the database, which it probes; the database does not fail before its first use
   const db = await Database.create({
     databaseUrl: config.databaseUrl,
     poolMax: t.dbPoolMax,
@@ -43,6 +48,17 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     lockTimeoutMs: t.lockTimeoutMs,
     statementTimeoutMs: t.statementTimeoutMs,
     idleInTransactionTimeoutMs: t.idleInTransactionTimeoutMs,
+    onInfraFailure: () => breaker.reportInfraFailure(),
+  });
+  breaker = new CircuitBreaker({
+    minCooldownMs: t.breakerCooldownMinMs,
+    maxCooldownMs: t.breakerCooldownMaxMs,
+    probe: () => db.ping(PROBE_TIMEOUT_MS),
+    onChange: (open) => {
+      metrics.breakerOpen.set(open ? 1 : 0);
+      if (open) log.warn({ event: 'circuit_breaker_opened' });
+      else log.info({ event: 'circuit_breaker_closed' });
+    },
   });
   metrics.bindDatabase(db);
   const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository(), inbox: new InboxRepository() };
@@ -57,9 +73,11 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
       return 'down';
     }
   });
+  health.register('circuit-breaker', async () => (breaker.state === 'closed' ? 'closed' : 'open')); // half-open is open: nothing is trusted until a probe says so
   const services: Services = {
     config,
     db,
+    breaker,
     metrics,
     health,
     walletQueries: new WalletQueries(db),
@@ -98,6 +116,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     services,
     async close() {
       await app.close();
+      breaker.dispose();
       await db.close();
     },
   };

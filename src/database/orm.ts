@@ -24,6 +24,13 @@ export interface CreateOrmOptions {
   onWarning?: (message: string) => void;
 }
 
+// A connection whose query ran out of time is not given out again. The `query_timeout` of the driver fails the query and leaves the client
+// waiting for an answer that, on a socket that died unnoticed, never comes; the pool would hand the same client to the next request, which
+// would wait behind that query and time out too, for as long as there is traffic. A healthy client has no active query when it is idle.
+// shortcut: `_getActiveQuery` is private to pg 8 (`activeQuery` prints a deprecation warning, which broke "every line of the log is JSON");
+// if a later pg drops it the check turns itself off, and the breaker test that reads once more after a drop is what fails.
+const isReusable = (connection: unknown): boolean => (connection as { _getActiveQuery?: () => unknown })._getActiveQuery?.() == null;
+
 // `connect: false`: a process that starts while Postgres is down must stay alive and answer 503 (X-1, X-4); the pool connects on first use.
 export function createOrm(o: CreateOrmOptions): Promise<MikroORM> {
   const connection: Record<string, unknown> = {};
@@ -36,7 +43,7 @@ export function createOrm(o: CreateOrmOptions): Promise<MikroORM> {
     discovery: { warnWhenNoEntities: false },
     allowGlobalContext: false, // every operation forks its own entity manager
     pool: { min: 0, max: o.poolMax ?? 10, acquireTimeoutMillis: o.acquireTimeoutMs ?? 3000 },
-    driverOptions: { connection, ...(o.onWarning ? { log: { warn: o.onWarning, error: o.onWarning, deprecate: o.onWarning } } : {}) },
+    driverOptions: { connection, pool: { validate: isReusable }, ...(o.onWarning ? { log: { warn: o.onWarning, error: o.onWarning, deprecate: o.onWarning } } : {}) },
     connect: false,
   });
 }
