@@ -29,6 +29,7 @@ const phase = (name: string, over: Partial<PhaseReport> = {}): PhaseReport => ({
   p999: 123.45,
   max: 234.56,
   errorRate: 0,
+  errors: {},
   server: { lockConflicts: 7, maxOutboxLagS: 2.5 },
   ...over,
 });
@@ -234,11 +235,19 @@ test('the verdict follows the data and the flag: either one saying invalid makes
   const flagOnly = renderReport(result({ ok: false }));
   expect(flagOnly).toContain('**INVÁLIDA**');
   expect(flagOnly).toContain('o resultado foi marcado como inválido');
-  const dataOnly = renderReport(result({ ok: true, phases: [phase('L-1 muitas wallets', { errorRate: 0.25 })] }));
+  // the reason is how many errors, of how many requests, and what they were: "taxa de erro de 0.00%" said nothing of two requests in 67 580
+  const failed = { ok: 67_578, business: 0, conflict: 0, backpressure: 0, error: 2 };
+  const dataOnly = renderReport(result({ ok: true, phases: [phase('L-1 muitas wallets', { requests: 67_580, byKind: failed, errorRate: 2 / 67_580, errors: { 'sem resposta: ECONNRESET': 2 } })] }));
   expect(dataOnly).toContain('**INVÁLIDA**');
-  expect(dataOnly).toContain('a fase "L-1 muitas wallets" teve taxa de erro de 25.00%');
-  const infraErrors = renderReport(result({ ok: true, infra: { sqsOutage: { cutMs: 1_000, backlogPeak: 1, recoveryMs: 1_000, phase: phase('L-7 queda do SQS', { errorRate: 0.1 }) }, pgPause: { pauseMs: 1_000, backpressure: 1, otherErrors: 1, recoveryMs: 1_000, phase: phase('L-8 PG pausado', { errorRate: 0.2 }) } } }));
-  expect(infraErrors).toContain('a fase "L-7 queda do SQS" teve taxa de erro de 10.00%; a fase "L-8 PG pausado" teve taxa de erro de 20.00%');
+  expect(dataOnly).toContain('a fase "L-1 muitas wallets" teve 2 erros em 67580 requisições (2 × sem resposta: ECONNRESET)');
+  expect(dataOnly).toContain('| Erros, por causa | 2 × sem resposta: ECONNRESET |');
+  expect(renderReport(result())).not.toContain('Erros, por causa'); // a phase with no error has no such row
+  const errorsOf = (error: number) => ({ ok: 24_680 - error, business: 0, conflict: 0, backpressure: 0, error });
+  const outage = phase('L-7 queda do SQS', { byKind: errorsOf(1), errorRate: 1 / 24_680, errors: { 'HTTP 500': 1 } });
+  const pause = phase('L-8 PG pausado', { byKind: errorsOf(4_936), errorRate: 0.2, errors: { 'HTTP 500 INTERNAL_ERROR': 936, 'sem resposta: TimeoutError': 4_000 } });
+  const infraErrors = renderReport(result({ ok: true, infra: { sqsOutage: { cutMs: 1_000, backlogPeak: 1, recoveryMs: 1_000, phase: outage }, pgPause: { pauseMs: 1_000, backpressure: 1, otherErrors: 1, recoveryMs: 1_000, phase: pause } } }));
+  // one error is "1 erro"; the causes come with the most frequent first
+  expect(infraErrors).toContain('a fase "L-7 queda do SQS" teve 1 erro em 24680 requisições (1 × HTTP 500); a fase "L-8 PG pausado" teve 4936 erros em 24680 requisições (4000 × sem resposta: TimeoutError, 936 × HTTP 500 INTERNAL_ERROR)');
   expect(renderReport(result())).toContain('execução **VÁLIDA**.');
 });
 

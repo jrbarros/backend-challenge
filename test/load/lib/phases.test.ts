@@ -135,6 +135,23 @@ test('a server that is not there is an error with status 0, and the phase goes o
   expect(new Set(seen)).toEqual(new Set([0]));
 });
 
+test('a phase says what its errors were: the failure of a request that got no answer, the status nobody planned for, the refusal that was due and did not come', async () => {
+  const dead = newContext([new ApiClient('http://127.0.0.1:1', { timeoutMs: 500 })], 3);
+  const offline: Scenario = { ...plain(), async setup(c) { c.wallets.push({ id: 'w', playerId: 'p' }); c.initialBalances.set('w', '1.00'); } };
+  const noAnswer = await runPhase({ scenario: offline, ctx: dead, warmupMs: 0, steadyMs: 200, cooldownMs: 0, load: closed(1) });
+  expect(noAnswer.errors).toEqual({ 'sem resposta: ECONNREFUSED': noAnswer.byKind.error }); // the code the runtime gives a refused connection
+
+  const failing = await stubbed({ failRate: 1 });
+  expect((await runPhase({ scenario: offline, ctx: failing.ctx, warmupMs: 0, steadyMs: 200, cooldownMs: 0, load: closed(1) })).errors).toEqual({ 'HTTP 500': expect.any(Number) });
+
+  const { ctx } = await stubbed();
+  const refusalDue = await runPhase({ scenario: plain((c) => ({ body: wagerBody({ wallet: c.wallets[0]!, kind: 'BET', amount: '1.00' }), expectConflict: true })), ctx, warmupMs: 0, steadyMs: 200, cooldownMs: 0, load: closed(1) });
+  expect(refusalDue.errors).toEqual({ 'esperava 409, veio HTTP 201': refusalDue.byKind.error });
+
+  const fine = await stubbed();
+  expect((await runPhase({ scenario: plain(), ctx: fine.ctx, warmupMs: 0, steadyMs: 200, cooldownMs: 0, load: closed(1) })).errors).toEqual({});
+});
+
 test('the open phase measures from the intended instant and the closed one from the real start, and the rate is the rate asked', async () => {
   const open = await stubbed();
   await ready(open); // the wallet exists before the stall starts

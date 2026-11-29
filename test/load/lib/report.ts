@@ -68,6 +68,13 @@ function environment(env: EnvironmentInfo): string {
   return pairs(rows);
 }
 
+// what the errors of a phase were, the most frequent first
+const causes = (errors: Record<string, number>) =>
+  Object.entries(errors)
+    .sort((a, b) => b[1] - a[1])
+    .map(([cause, n]) => `${n} × ${cause}`)
+    .join(', ');
+
 function phaseTable(p: PhaseReport, o: { heading: boolean } = { heading: true }): string {
   const loop = `${p.mode === 'open' ? 'aberto' : 'fechado'}, ${p.params}`;
   return [
@@ -85,6 +92,7 @@ function phaseTable(p: PhaseReport, o: { heading: boolean } = { heading: true })
       ['máximo', withUnit(p.max, 'ms')],
       ...(p.scheduleLagMs === undefined ? [] : [['Atraso máximo do gerador', withUnit(p.scheduleLagMs, 'ms')] as [string, string]]),
       ['Taxa de erro', percent(p.errorRate)],
+      ...(p.byKind.error === 0 ? [] : [['Erros, por causa', causes(p.errors)] as [string, string]]),
       ['503 (contrapressão)', count(p.byKind.backpressure)],
       ['422 (negócio)', count(p.byKind.business)],
       ['409 (conflito esperado)', count(p.byKind.conflict)],
@@ -158,7 +166,7 @@ function infra(i: InfraReport): string {
 function verdict(r: LoadResult): string {
   const reasons: string[] = [];
   if (!r.reconciliation.ok) reasons.push(`a reconciliação encontrou ${divergences(r.reconciliation.divergences.length)}`);
-  for (const p of [...r.phases, ...[r.infra.sqsOutage?.phase, r.infra.pgPause?.phase].filter((x) => x !== undefined)]) if (p.errorRate > 0) reasons.push(`a fase "${p.name}" teve taxa de erro de ${percent(p.errorRate)}`);
+  for (const p of [...r.phases, ...[r.infra.sqsOutage?.phase, r.infra.pgPause?.phase].filter((x) => x !== undefined)]) if (p.errorRate > 0) reasons.push(`a fase "${p.name}" teve ${p.byKind.error} ${p.byKind.error === 1 ? 'erro' : 'erros'} em ${p.requests} requisições (${causes(p.errors)})`);
   return r.ok && reasons.length === 0 ? 'execução **VÁLIDA**.' : `execução **INVÁLIDA**: ${reasons.join('; ') || 'o resultado foi marcado como inválido'}. Não use os números.`;
 }
 

@@ -24,14 +24,18 @@ export interface Summary {
   p999: number;
   max: number;
   errorRate: number;
+  errors: Record<string, number>; // what the errors were: each cause and how many of it
 }
 
 export class PhaseRecorder {
   private readonly counts = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>;
   private readonly latency = new Histogram();
+  private readonly causes = new Map<string, number>();
 
-  record(kind: Kind, latencyMs: number): void {
+  // `cause` is what came back, in a few words (a status and its code, or the failure of the connection): kept of the errors only
+  record(kind: Kind, latencyMs: number, cause = 'causa não registrada'): void {
     this.counts[kind]++;
+    if (kind === 'error') this.causes.set(cause, (this.causes.get(cause) ?? 0) + 1);
     if (TIMED.includes(kind)) this.latency.record(latencyMs);
   }
 
@@ -47,6 +51,7 @@ export class PhaseRecorder {
       p999: this.latency.percentile(99.9),
       max: this.latency.max,
       errorRate: requests === 0 ? 0 : this.counts.error / requests,
+      errors: Object.fromEntries(this.causes),
     };
   }
 }

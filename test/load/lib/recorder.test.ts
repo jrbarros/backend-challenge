@@ -57,3 +57,15 @@ test('p999 is the 99.9th percentile of the answers', () => {
   const s = r.summary(1_000);
   expect([s.p50, s.p95, s.p99, s.p999, s.max]).toEqual([500, 950, 990, 999, 1000]);
 });
+
+// "Error rate 0.00%" made a run invalid and said nothing of why: two requests in 67 580. What an error was is the first thing to know.
+test('the summary says what the errors were, each cause with how many, and nothing of the answers that were not errors', () => {
+  const r = new PhaseRecorder();
+  r.record('ok', 10, 'HTTP 201');
+  r.record('error', 0, 'sem resposta: ECONNRESET');
+  r.record('backpressure', 3, 'HTTP 503 WALLET_BUSY');
+  r.record('error', 12, 'HTTP 500 INTERNAL_ERROR');
+  r.record('error', 0, 'sem resposta: ECONNRESET');
+  expect(r.summary(1_000).errors).toEqual({ 'sem resposta: ECONNRESET': 2, 'HTTP 500 INTERNAL_ERROR': 1 });
+  expect(new PhaseRecorder().summary(1_000).errors).toEqual({});
+});

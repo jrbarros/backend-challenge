@@ -69,11 +69,16 @@ export async function runPhase(o: {
     const { body, key = defaultKey(body), expectConflict = false, refKind } = scenario.next(ctx);
     const api = ctx.apis[sentCount++ % ctx.apis.length]!;
     let outcome: Outcome;
+    let answer: string; // what came back, in a few words: an error is reported as this
     try {
       const res = await api.submit(body, { key });
       outcome = classify(res.status, res.body);
-    } catch {
+      const code = (res.body as { errorCode?: unknown } | undefined)?.errorCode;
+      answer = `HTTP ${res.status}${typeof code === 'string' ? ` ${code}` : ''}`;
+    } catch (error) {
       outcome = { kind: 'error', status: 0 }; // refused, reset, timed out
+      const code = (error as { code?: unknown }).code;
+      answer = `sem resposta: ${typeof code === 'string' ? code : (error as Error).name}`;
     }
     const finishedAt = performance.now();
     // A request that had to be refused is not an effect and is not recorded: the effect belongs to the request it contradicts. The same goes for
@@ -85,7 +90,7 @@ export async function runPhase(o: {
       else ctx.unsettled.delete(key);
     }
     scenario.observe?.(ctx, { body, key, expectConflict }, outcome);
-    if (startedAt >= steadyFrom && startedAt < steadyTo) recorder.record(settle(outcome, expectConflict), finishedAt - startedAt);
+    if (startedAt >= steadyFrom && startedAt < steadyTo) recorder.record(settle(outcome, expectConflict), finishedAt - startedAt, expectConflict ? `esperava 409, veio ${answer}` : answer);
   };
 
   const durationMs = o.warmupMs + o.steadyMs + o.cooldownMs;
