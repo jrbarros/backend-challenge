@@ -3,6 +3,7 @@ import { pollUntil } from './poll';
 
 export const TEST_PG_PORT = 55432;
 export const TEST_SQS_PORT = 14566;
+export const TEST_ADMIN_URL = `postgres://postgres:postgres@127.0.0.1:${TEST_PG_PORT}/postgres`;
 const DOWN = 'Docker is not running or the compose stack is down: run `docker compose -f docker-compose.test.yml up -d --wait`';
 
 const until = async (what: string, timeoutMs: number, probe: () => Promise<boolean>): Promise<void> => {

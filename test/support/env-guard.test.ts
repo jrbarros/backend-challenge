@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { assertConnectedToTestDatabase, assertTestEnvironment, EnvGuardError } from './env-guard';
+import { assertConnectedToTestDatabase, assertTestEnvironment, assertTestPostgresUrl, EnvGuardError } from './env-guard';
 import type { SqlClient } from './sql';
 
 type Env = Record<string, string | undefined>;
@@ -81,4 +81,19 @@ test('assertConnectedToTestDatabase refuses another database and names both', as
   const failure = assertConnectedToTestDatabase(fakeSql('postgres'), 'wagering_test_a');
   await expect(failure).rejects.toThrow(EnvGuardError);
   await expect(failure).rejects.toThrow(/"postgres".*"wagering_test_a"/);
+});
+
+test('assertTestPostgresUrl accepts the test server with any database, as the admin URL needs', () => {
+  expect(assertTestPostgresUrl('adminUrl', 'postgres://postgres:postgres@127.0.0.1:55432/postgres').pathname).toBe('/postgres');
+  expect(assertTestPostgresUrl('adminUrl', 'postgresql://u:p@localhost:55432/anything').hostname).toBe('localhost');
+});
+
+test.each([
+  ['the wrong port', 'postgres://postgres:postgres@127.0.0.1:5432/postgres'],
+  ['the wrong host', 'postgres://postgres:postgres@db.example.com:55432/postgres'],
+  ['a host override in the query', 'postgres://postgres:postgres@127.0.0.1:55432/postgres?host=db.example.com'],
+  ['something that is not a URL', 'nope'],
+])('assertTestPostgresUrl refuses %s and names the variable', (_n, url) => {
+  expect(() => assertTestPostgresUrl('adminUrl', url)).toThrow(EnvGuardError);
+  expect(() => assertTestPostgresUrl('adminUrl', url)).toThrow(/adminUrl/);
 });

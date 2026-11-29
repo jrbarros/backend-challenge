@@ -28,17 +28,22 @@ function checkServer(name: string, raw: string, schemes: string[], port: number)
   return url;
 }
 
+// The test Postgres server, whatever the database: what the admin URL of createSuiteDatabase must be.
+export function assertTestPostgresUrl(name: string, raw: string): URL {
+  const url = checkServer(name, raw, ['postgres:', 'postgresql:'], TEST_PG_PORT);
+  const override = QUERY_OVERRIDES.find((k) => url.searchParams.has(k));
+  if (override) throw new EnvGuardError(`${name} query string sets "${override}", which overrides the URL`);
+  return url;
+}
+
 // Layers 1 and 2 of the guard: what the environment points at. Variables that are not set are not checked.
 export function assertTestEnvironment(env: Record<string, string | undefined>): void {
   if (env.NODE_ENV !== 'test') throw new EnvGuardError(`NODE_ENV is "${env.NODE_ENV}", it must be "test"`);
   const orm = Object.keys(env).filter((k) => k.startsWith('MIKRO_ORM_'));
   if (orm.length) throw new EnvGuardError(`${orm.join(', ')} can point the ORM at another database: unset it`);
   if (env.DATABASE_URL !== undefined) {
-    const url = checkServer('DATABASE_URL', env.DATABASE_URL, ['postgres:', 'postgresql:'], TEST_PG_PORT);
-    const database = url.pathname.slice(1);
+    const database = assertTestPostgresUrl('DATABASE_URL', env.DATABASE_URL).pathname.slice(1);
     if (!DATABASE_NAME.test(database)) throw new EnvGuardError(`DATABASE_URL database is "${database}", it must match ${DATABASE_NAME}`);
-    const override = QUERY_OVERRIDES.find((k) => url.searchParams.has(k));
-    if (override) throw new EnvGuardError(`DATABASE_URL query string sets "${override}", which overrides the URL`);
   }
   for (const name of SQS_VARIABLES) {
     if (env[name] !== undefined) checkServer(name, env[name], ['http:', 'https:'], TEST_SQS_PORT);
