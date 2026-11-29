@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "bun test --timeout 30000",
+    "test:unit": "bun test --timeout 30000 test/support",
     "test:integration": "bun test --timeout 30000 test/integration",
     "mutate": "bun scripts/mutate.ts",
     "typecheck": "tsc --noEmit",
