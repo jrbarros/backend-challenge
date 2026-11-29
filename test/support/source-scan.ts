@@ -78,6 +78,17 @@ export function findUnconditionalSkips(source: string): string[] {
     .map(({ line }) => raw[line - 1]!.trim());
 }
 
+// A guard that returns nothing: `if (...) return;` on one line, with or without braces, or with the return on the next line. It is how a test
+// passes without having looked at anything. A return with a value and a plain `return;` at the end of a helper are something else.
+export function findEarlyReturns(source: string): string[] {
+  const raw = source.split('\n');
+  const lines = codeLines(source);
+  const bareReturn = /^\s*return\s*;?\s*\}?\s*$/;
+  return lines
+    .filter(({ text }, i) => /\bif\s*\(.*\)\s*\{?\s*return\s*;?\s*\}?\s*$/.test(text) || (/\bif\s*\(.*\)\s*\{?\s*$/.test(text) && bareReturn.test(lines[i + 1]?.text ?? '')))
+    .map(({ line }) => raw[line - 1]!.trim());
+}
+
 // What a source puts in FAULT_INJECTION (the empty value is "no fault" and is left out).
 export function faultInjectionValues(source: string): string[] {
   const values: string[] = [];
