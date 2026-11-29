@@ -248,12 +248,15 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
     const wholeRun = cfg.infra ? new MetricsScraper(metricsUrls, 5_000) : undefined;
     wholeRun?.start();
 
+    // one line for each step, with the time: a run is twenty minutes of silence otherwise, and one that stalls says nothing of where
+    const progress = (what: string) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${what}`);
     const plan = profilePlan(cfg.profile);
     const phases: PhaseReport[] = [];
     let saturation = Number.NaN;
     const measured: { throughputOk: number; maxOutboxLagS: number }[] = [];
     for (const [index, spec] of plan.entries()) {
       const load = spec.load(saturation);
+      progress(`${spec.name} (${paramsOf(load)})`);
       const scraper = new MetricsScraper(metricsUrls, 1_000);
       const before = await scraper.scrapeNow();
       scraper.start();
@@ -277,11 +280,15 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
         const timing = { warmupMs: 10_000, steadyMs, cooldownMs: 5_000 };
         return { load, timing, phase: async () => phaseReport(await runPhase({ scenario: manyWallets(), ctx: contextFor(index), ...timing, load }), name, load, timing, { lockConflicts: Number.NaN, maxOutboxLagS: Number.NaN }) };
       };
+      progress('L-5 caminho SQS');
       infra.sqsPath = { messages: 3_000, ...(await runSqsPath({ queues: i.queues, messages: 3_000, sql: target.sql })) };
+      progress('L-6 outbox');
       infra.outbox = [await runOutboxLag({ scraper: wholeRun, publishers: apis.length })];
+      progress('L-7 queda do SQS');
       const cut = underLoad(plan.length, 'L-7 queda do SQS', 75_000);
       const outage = await runSqsOutage({ sqsProxy: i.sqsProxy, cutMs: 60_000, cutAfterMs: 10_000, phase: cut.phase, backlog: pending, pollMs: 1_000 }); // the backlog is counted: once a second is enough
       infra.sqsOutage = { cutMs: 60_000, backlogPeak: outage.backlogPeak, recoveryMs: outage.recoveryMs, phase: outage.phase as PhaseReport };
+      progress('L-8 PG pausado');
       const pause = underLoad(plan.length + 1, 'L-8 PG pausado', 40_000);
       const paused = await runPgPause({ pgProxy: i.pgProxy, pauseMs: 10_000, pauseAfterMs: 10_000, phase: pause.phase, ready: async () => (await apis[0]!.health('ready')).status === 200 });
       infra.pgPause = { pauseMs: 10_000, backpressure: paused.backpressure, otherErrors: paused.otherErrors, recoveryMs: paused.recoveryMs, phase: paused.phase as PhaseReport };
@@ -289,6 +296,7 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
     }
 
     // what ended as a 503 or with no answer is asked again, with its key, before anything is compared: the record is of what the client was told in the end
+    progress(`reenvio do que ficou sem desfecho (${record.unsettled.size}) e reconciliação`);
     const settled = await settleUnknown({ apis, outcomes: record.outcomes, unsettled: record.unsettled });
     await target.beforeReconcile();
     const reconciliation = await reconcileRun(target.sql, record.outcomes, record.initialBalances);

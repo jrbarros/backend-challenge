@@ -29,6 +29,12 @@ export async function runSqsPath(o: {
     }
   }
 
+  // What is counted, by the unique index of the table: the rows of exactly these commands. (Counting by the prefix of the external id read the
+  // whole table twice a second, with three backends, while it was measuring how fast that table was written.)
+  const sent = [...byWallet.values()].flat();
+  const providerId = sent[0]!.data.providerId;
+  const externalIds = sent.map((message) => message.data.externalTransactionId);
+
   const started = performance.now(); // the first send: what is measured is the whole path, sending included
   const lists = [...byWallet.values()];
   await Promise.all(
@@ -39,7 +45,7 @@ export async function runSqsPath(o: {
 
   const deadline = started + (o.timeoutMs ?? 300_000);
   for (;;) {
-    const [{ n }] = await o.sql.query<{ n: number }>('select count(*)::int as n from wager_transactions where external_transaction_id like $1', [`l5-${runId}-%`]);
+    const [{ n }] = await o.sql.query<{ n: number }>('select count(*)::int as n from wager_transactions where provider_id = $1 and external_transaction_id = any($2::text[])', [providerId, externalIds]);
     const { visible, inFlight, delayed } = await queueDepth(o.queues.dlq);
     const dlq = visible + inFlight + delayed;
     if (n + dlq >= o.messages) {
