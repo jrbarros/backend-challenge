@@ -39,7 +39,8 @@ const stripSql = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--.*
 const read = (root: string, file: string) => (file.endsWith('.sql') ? stripSql : stripTs)(readFileSync(join(root, file), 'utf8'));
 const isTest = (file: string) => /\.test\.ts$/.test(file);
 
-export const plainForUpdate = (root: string): string[] => files(root, /\.(ts|sql)$/).filter((f) => /\bfor\s+update\b(?!\s+skip\s+locked\b)/i.test(read(root, f)));
+// FOR UPDATE is allowed with SKIP LOCKED, with or without the OF clause that says which table of the query it locks
+export const plainForUpdate = (root: string): string[] => files(root, /\.(ts|sql)$/).filter((f) => /\bfor\s+update\b(?!\s+(?:of\s+[\w.,\s]+?\s+)?skip\s+locked\b)/i.test(read(root, f)));
 export const pgImports = (root: string): string[] =>
   files(root, /\.ts$/)
     .filter((f) => !isTest(f) && !f.startsWith(join('src', 'database') + '/') && !f.startsWith(join('src', 'modules', 'observability') + '/'))
@@ -57,10 +58,12 @@ test('negative control: the scan sees a plain FOR UPDATE in a string, a template
     'src/c.sql': 'select 1 from wallets\n for update;',
     'src/ok-1.ts': "const q = 'select id from outbox_messages for update skip locked';",
     'src/ok-2.ts': "const q = 'select id from wallets for no key update';",
+    'src/ok-5.ts': "const q = 'select o.id from outbox_messages o for update of o skip locked';",
+    'src/d.ts': "const q = 'select o.id from outbox_messages o for update of o';",
     'src/ok-3.ts': '// a FOR UPDATE that follows deadlocks\nconst x = 1;',
     'src/ok-4.sql': '-- for update is not for the wallet\nselect 1;',
   });
-  expect(plainForUpdate(root)).toEqual(['src/a.ts', 'src/b.ts', 'src/c.sql']);
+  expect(plainForUpdate(root)).toEqual(['src/a.ts', 'src/b.ts', 'src/c.sql', 'src/d.ts']);
 });
 
 test('nothing imports the pg driver but the database and the readiness probe', () => {

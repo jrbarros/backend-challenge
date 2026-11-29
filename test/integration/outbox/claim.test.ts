@@ -1,0 +1,175 @@
+// The claim of the publisher in SQL (plan 6, task 1): one statement in autocommit that takes the contiguous pending prefix of each aggregate,
+// stamps it with a lease, and lets the publisher mark, retry or fail what it sent. Real Postgres, as the runtime role.
+import { expect } from 'bun:test';
+import { OutboxClaimRepository } from '../../../src/modules/messaging/infrastructure/outbox-claim.repository';
+import { useAppDb } from '../../support/app-db';
+import { uuid } from '../../support/builders';
+import { needs } from '../../support/caps';
+import { pollUntil } from '../../support/poll';
+import type { SqlClient } from '../../support/sql';
+import { withClient } from '../schema/_rows';
+
+const app = useAppDb();
+const LEASE = 30_000;
+const claimOf = (token = uuid(), o: { leaseMs?: number; maxTotal?: number; maxPerAggregate?: number } = {}) => ({ token, leaseMs: o.leaseMs ?? LEASE, maxTotal: o.maxTotal ?? 100, maxPerAggregate: o.maxPerAggregate ?? 10 });
+
+// Every test starts from an empty outbox: what is pending is marked published first (the guard allows it), and published rows may be deleted.
+async function fresh() {
+  const { db, owner, url } = await app();
+  await owner.query('update outbox_messages set published_at = now() where published_at is null and failed_at is null');
+  await owner.query('delete from outbox_messages');
+  return { repo: new OutboxClaimRepository(db), owner, url };
+}
+// n events of one aggregate, inserted one after the other so that seq grows with the position
+async function events(owner: SqlClient, aggregateId: string, n: number): Promise<string[]> {
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const id = uuid();
+    await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) values ($1, $2, 'WalletBalanceChanged', $3::jsonb)`, [id, aggregateId, JSON.stringify({ eventId: id, n: i })]);
+    ids.push(id);
+  }
+  return ids;
+}
+const idsOf = (rows: { id: string }[]) => rows.map((r) => r.id);
+
+needs('schema')('one aggregate with 25 pending events is claimed 10 at a time, in order, and nothing more while the lease lives', async () => {
+  const { repo, owner } = await fresh();
+  const aggregate = uuid();
+  const all = await events(owner, aggregate, 25);
+  const first = await repo.claim(claimOf());
+  expect(idsOf(first)).toEqual(all.slice(0, 10));
+  expect(first.every((e) => e.aggregateId === aggregate && e.eventType === 'WalletBalanceChanged' && e.attempts === 0 && typeof e.seq === 'string')).toBe(true);
+  expect(first.map((e) => BigInt(e.seq))).toEqual([...first.map((e) => BigInt(e.seq))].sort((a, b) => Number(a - b)));
+  expect(await repo.claim(claimOf())).toEqual([]); // the head is leased: its whole aggregate waits
+  expect(await repo.markPublished(idsOf(first))).toBe(10);
+  expect(idsOf(await repo.claim(claimOf()))).toEqual(all.slice(10, 20));
+});
+
+needs('schema')('thirty aggregates of one event each, with a total of twenty, give twenty events', async () => {
+  const { repo, owner } = await fresh();
+  for (let i = 0; i < 30; i++) await events(owner, uuid(), 1);
+  const claimed = await repo.claim(claimOf(uuid(), { maxTotal: 20 }));
+  expect([claimed.length, new Set(claimed.map((e) => e.aggregateId)).size]).toEqual([20, 20]);
+});
+
+needs('schema')('a head in backoff holds back its aggregate, even though the later events are due; other aggregates are not held', async () => {
+  const { repo, owner } = await fresh();
+  const [held, free] = [uuid(), uuid()];
+  const heldIds = await events(owner, held, 3);
+  const freeIds = await events(owner, free, 2);
+  await owner.query(`update outbox_messages set next_attempt_at = now() + interval '1 hour' where id = $1`, [heldIds[0]]);
+  expect(idsOf(await repo.claim(claimOf()))).toEqual(freeIds);
+});
+
+needs('schema')('a later event that is not due cuts the prefix before it: nothing is sent past an event that has to wait', async () => {
+  const { repo, owner } = await fresh();
+  const ids = await events(owner, uuid(), 5);
+  await owner.query(`update outbox_messages set next_attempt_at = now() + interval '1 hour' where id = $1`, [ids[3]]);
+  expect(idsOf(await repo.claim(claimOf()))).toEqual(ids.slice(0, 3));
+});
+
+needs('schema')('a published event in the middle does not break the prefix: the prefix is of the pending ones', async () => {
+  const { repo, owner } = await fresh();
+  const ids = await events(owner, uuid(), 4);
+  await owner.query('update outbox_messages set published_at = now() where id = $1', [ids[1]]);
+  expect(idsOf(await repo.claim(claimOf()))).toEqual([ids[0], ids[2], ids[3]]);
+});
+
+needs('schema')('concurrent claimers: eight claims at once over 300 events take no row twice, each row carries the token of its claimer, and each aggregate is a prefix in order', async () => {
+  const { repo, owner } = await fresh();
+  const aggregates = Array.from({ length: 20 }, () => uuid());
+  const byAggregate = new Map<string, string[]>();
+  for (const a of aggregates) byAggregate.set(a, await events(owner, a, 15));
+  const tokens = Array.from({ length: 8 }, () => uuid());
+  const results = await Promise.all(tokens.map((token) => repo.claim(claimOf(token))));
+  const all = results.flat();
+  expect(new Set(idsOf(all)).size).toBe(all.length);
+  const leased = await owner.query<{ id: string; lease_token: string }>('select id, lease_token from outbox_messages where lease_token is not null');
+  const tokenOf = new Map(leased.map((r) => [r.id, r.lease_token]));
+  results.forEach((rows, i) => expect(rows.every((e) => tokenOf.get(e.id) === tokens[i])).toBe(true));
+  for (const rows of results) {
+    for (const [aggregate, ids] of byAggregate) {
+      const mine = rows.filter((e) => e.aggregateId === aggregate).map((e) => e.id);
+      expect(mine).toEqual(ids.slice(0, mine.length)); // a prefix of the aggregate, in order
+    }
+  }
+  expect(all.length).toBeGreaterThan(0);
+  expect(new Set(all.map((e) => e.aggregateId)).size).toBeLessThanOrEqual(20);
+});
+
+needs('schema')('an expired lease is taken over by exactly one claimer, and the old owner can no longer reschedule or fail what it held', async () => {
+  const { repo, owner } = await fresh();
+  const ids = await events(owner, uuid(), 3);
+  const [old, next, other] = [uuid(), uuid(), uuid()];
+  expect(idsOf(await repo.claim(claimOf(old, { leaseMs: 300 })))).toEqual(ids);
+  const taken = await pollUntil(async () => {
+    const rows = await repo.claim(claimOf(next));
+    return rows.length ? rows : undefined;
+  }, { timeoutMs: 5_000, intervalMs: 50, description: 'the lease to expire and the second claimer to take the rows' });
+  expect(idsOf(taken)).toEqual(ids);
+  expect(await repo.claim(claimOf(other))).toEqual([]); // and nobody else, while the new lease lives
+  expect(await repo.scheduleRetry({ ids, token: old })).toBe(0);
+  expect(await repo.markFailed({ ids, token: old, code: 'X' })).toBe(0);
+  expect((await owner.query<{ lease_token: string }>('select distinct lease_token from outbox_messages where id = any($1)', [ids])).map((r) => r.lease_token)).toEqual([next]);
+});
+
+needs('schema')('markPublished is idempotent and needs no token: a late mark by a slow owner is still true', async () => {
+  const { repo, owner } = await fresh();
+  const ids = await events(owner, uuid(), 3);
+  await repo.claim(claimOf(uuid(), { leaseMs: 100 }));
+  await Bun.sleep(150);
+  await repo.claim(claimOf()); // another owner holds them now
+  expect(await repo.markPublished(ids)).toBe(3);
+  expect(await repo.markPublished(ids)).toBe(0);
+  const rows = await owner.query<{ published_at: Date | null; lease_token: string | null; locked_until: Date | null }>('select published_at, lease_token, locked_until from outbox_messages where id = any($1)', [ids]);
+  expect(rows.every((r) => r.published_at !== null && r.lease_token === null && r.locked_until === null)).toBe(true);
+});
+
+needs('schema')('scheduleRetry waits twice as long for each attempt already made, to a ceiling of a minute, clears the lease and counts the attempt', async () => {
+  const { repo, owner } = await fresh();
+  const ids: string[] = [];
+  for (const attempts of [0, 1, 3, 10, 5000]) {
+    const [id] = await events(owner, uuid(), 1);
+    await owner.query('update outbox_messages set attempts = $2 where id = $1', [id, attempts]);
+    ids.push(id!);
+  }
+  const token = uuid();
+  expect((await repo.claim(claimOf(token))).length).toBe(5);
+  expect(await repo.scheduleRetry({ ids, token })).toBe(5);
+  const rows = await owner.query<{ id: string; attempts: number; wait: number; lease_token: string | null; locked_until: Date | null }>(
+    'select id, attempts, extract(epoch from next_attempt_at - now())::float8 as wait, lease_token, locked_until from outbox_messages where id = any($1)', [ids],
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const expected = [[1, 1], [2, 2], [4, 8], [11, 60], [5001, 60]] as const; // [attempts after, seconds to wait]
+  ids.forEach((id, i) => {
+    const row = byId.get(id)!;
+    expect(row.attempts).toBe(expected[i]![0]);
+    expect(Math.abs(row.wait - expected[i]![1])).toBeLessThan(1.5);
+    expect([row.lease_token, row.locked_until]).toEqual([null, null]);
+  });
+  expect(await repo.claim(claimOf())).toEqual([]); // all of them are waiting
+});
+
+needs('schema')('markFailed stores the code, clears the lease and releases the aggregate: the next event can be claimed', async () => {
+  const { repo, owner } = await fresh();
+  const ids = await events(owner, uuid(), 3);
+  const token = uuid();
+  const claimed = await repo.claim(claimOf(token, { maxPerAggregate: 1 }));
+  expect(idsOf(claimed)).toEqual([ids[0]!]);
+  expect(await repo.markFailed({ ids: [ids[0]!], token, code: 'EVENT_TOO_LARGE' })).toBe(1);
+  const [row] = await owner.query<{ failed_at: Date | null; failure_code: string; lease_token: string | null }>('select failed_at, failure_code, lease_token from outbox_messages where id = $1', [ids[0]]);
+  expect([row!.failed_at !== null, row!.failure_code, row!.lease_token]).toEqual([true, 'EVENT_TOO_LARGE', null]);
+  expect(idsOf(await repo.claim(claimOf()))).toEqual([ids[1]!, ids[2]!]);
+});
+
+needs('schema')('the claim never takes an event of a transaction that has not committed', async () => {
+  const { repo, url } = await fresh();
+  const id = uuid();
+  await withClient(url, async (client) => {
+    await client.query('begin');
+    await client.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) values ($1, $2, 'WalletBalanceChanged', '{}'::jsonb)`, [id, uuid()]);
+    expect(await repo.claim(claimOf())).toEqual([]);
+    await client.query('commit');
+  });
+  expect(idsOf(await repo.claim(claimOf()))).toEqual([id]);
+});

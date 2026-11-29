@@ -75,7 +75,7 @@ needs('schema')('down all stops at the ledger when it holds rows, with everythin
   const { wallet } = await seedWalletWithBet(db.url);
   const failure = down(db, 'all');
   await expect(failure).rejects.toThrow(/wallet_ledger_entries/);
-  expect(await applied(db)).toEqual(['0001', '0002']); // 0005, 0004 and 0003 went back, 0002 refused
+  expect(await applied(db)).toEqual(['0001', '0002']); // 0006, 0005, 0004 and 0003 went back, 0002 refused
   expect(await db.sql.query('select id from wallet_ledger_entries where wallet_id = $1', [wallet.id])).toHaveLength(2);
   expect((await db.sql.query<{ balance: string }>('select balance from wallets where id = $1', [wallet.id]))[0]!.balance).toBe('90.00');
 });
@@ -84,6 +84,7 @@ needs('schema')('down refuses while an event has not been published, and goes on
   const db = await database();
   await up(db);
   const event = await insertOutbox(db.sql, { aggregateId: uuid() });
+  await down(db); // 0006, the index of the claim: nothing to lose
   await down(db); // 0005, the grants: nothing to lose
   const failure = down(db); // 0004: the unpublished event
   await expect(failure).rejects.toThrow(/not published/);
