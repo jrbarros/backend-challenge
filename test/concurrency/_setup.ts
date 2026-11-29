@@ -52,15 +52,16 @@ export interface Suite {
   stop(): Promise<void>;
 }
 
-let currentSql: SqlClient | undefined; // the suite openWallet registers its wallets on
+const sqlOf = new WeakMap<ApiClient, SqlClient>(); // the database each api client belongs to: openWallet registers its wallets there
 
 export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
   const entry = o.entry ?? APP_ENTRY;
   await assertEntryExists(entry); // before anything is created
   await waitForInfra();
   const undo: (() => Promise<unknown>)[] = [];
+  const owned: ApiClient[] = [];
   const unwind = async (swallow: boolean) => {
-    currentSql = undefined;
+    for (const api of owned.splice(0)) sqlOf.delete(api);
     for (const step of undo.splice(0).reverse()) await (swallow ? step().catch(() => undefined) : step());
   };
   try {
@@ -83,8 +84,12 @@ export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
     };
     const cluster = await startCluster({ n: o.instances ?? 3, entry, env, rolesPerInstance: o.rolesPerInstance });
     undo.push(() => cluster.stopAll());
-    currentSql = db.sql;
-    return { apis: cluster.instances.map((i) => new ApiClient(i.baseUrl)), sql: db.sql, db, queues, cluster, entry, env, stop: () => unwind(false) };
+    const apis = cluster.instances.map((i) => new ApiClient(i.baseUrl));
+    for (const api of apis) {
+      sqlOf.set(api, db.sql);
+      owned.push(api);
+    }
+    return { apis, sql: db.sql, db, queues, cluster, entry, env, stop: () => unwind(false) };
   } catch (error) {
     await unwind(true);
     throw error;
@@ -102,10 +107,11 @@ export function useSuite(options: SuiteOptions = {}): () => Promise<Suite> {
 }
 
 // Creates the wallet through the API and registers it: the preload checks its invariants when the spec ends.
-export async function openWallet(api: Pick<ApiClient, 'createWallet'>, balance: string): Promise<WalletView> {
-  if (!currentSql) throw new Error('openWallet needs a running suite: call it from a spec, after await suite()');
+export async function openWallet(api: ApiClient, balance: string): Promise<WalletView> {
+  const sql = sqlOf.get(api);
+  if (!sql) throw new Error('openWallet needs the api of a running suite: call it from a spec, with an api from await suite()');
   const wallet = await api.createWallet({ playerId: uuid(), initialBalance: money(balance) });
-  registerWallet(currentSql, wallet.id);
+  registerWallet(sql, wallet.id);
   return wallet;
 }
 

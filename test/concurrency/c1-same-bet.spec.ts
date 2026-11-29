@@ -2,7 +2,7 @@
 import { expect } from 'bun:test';
 import { money, range, uuid, wagerBody, wagerMessage } from '../support/builders';
 import { needs } from '../support/caps';
-import { entries, eventsOfType, inboxRows } from '../support/db-queries';
+import { entries, eventsForTransaction, inboxRows } from '../support/db-queries';
 import { assertWalletConsistent } from '../support/invariants';
 import { pollUntil } from '../support/poll';
 import { queueDepth, sendWagerMessage } from '../support/sqs-harness';
@@ -13,9 +13,6 @@ const suite = useSuite();
 const newBet = (w: { id: string; playerId: string }) => wagerBody({ wallet: w, kind: 'BET', amount: '25.00', externalId: `transaction-${uuid()}` });
 const queueEmpty = (url: string) =>
   pollUntil(async () => { const d = await queueDepth(url); return d.visible + d.inFlight + d.delayed === 0; }, { timeoutMs: 30_000, intervalMs: 100, description: `${url} to be drained` });
-// the events the outbox holds for one transaction
-const eventsFor = async (sql: Parameters<typeof eventsOfType>[0], eventType: string, transactionId: string) =>
-  (await eventsOfType(sql, eventType)).filter((e) => JSON.stringify((e as { payload: unknown }).payload).includes(transactionId));
 
 needs('submit')('C-1 same BET 50 times in parallel debits once', async () => {
   const { apis, sql } = await suite();
@@ -31,8 +28,8 @@ needs('submit')('C-1 same BET 50 times in parallel debits once', async () => {
   expect(wallet.version).toBe(2); // the opening credit and one debit
   expect(await entries(sql, w.id, 'DEBIT')).toHaveLength(1);
   const transactionId = res[0]!.body.transactionId as string;
-  expect(await eventsFor(sql, 'WagerTransactionProcessed', transactionId)).toHaveLength(1);
-  expect(await eventsFor(sql, 'WalletBalanceChanged', transactionId)).toHaveLength(1);
+  expect(await eventsForTransaction(sql, 'WagerTransactionProcessed', transactionId)).toHaveLength(1);
+  expect(await eventsForTransaction(sql, 'WalletBalanceChanged', transactionId)).toHaveLength(1);
   await assertWalletConsistent(sql, w.id);
 }, 60_000);
 

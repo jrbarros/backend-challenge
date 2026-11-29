@@ -22,6 +22,10 @@ export const inboxRows = (sql: SqlClient, messageId: string): Promise<unknown[]>
 export const eventsOfType = (sql: SqlClient, eventType: string): Promise<unknown[]> =>
   sql.query('select * from outbox_messages where event_type = $1 order by seq', [eventType]);
 
+// The events of one type whose payload mentions the transaction: what the app wrote for that one operation.
+export const eventsForTransaction = (sql: SqlClient, eventType: string, transactionId: string): Promise<unknown[]> =>
+  sql.query("select * from outbox_messages where event_type = $1 and payload::text like '%' || $2 || '%' order by seq", [eventType, transactionId]);
+
 export async function pendingOutbox(sql: SqlClient): Promise<number> {
   const [row] = await sql.query<{ n: string }>('select count(*) as n from outbox_messages where published_at is null and failed_at is null');
   return Number(row!.n);

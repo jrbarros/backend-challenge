@@ -4,9 +4,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bet, bootSuite, FAST_TIMINGS, openWallet, refundOf, rollbackOf, appMigrator } from '../concurrency/_setup';
+import { ApiClient } from '../support/api-client';
 import { wagerBody } from '../support/builders';
 import { TEST_ADMIN_URL, TEST_SQS_PORT, waitForPg } from '../support/compose-wait';
-import { FIXTURE_MIGRATIONS } from '../support/fixtures/ledger-seed';
+import { FIXTURE_MIGRATIONS, insertWallet } from '../support/fixtures/ledger-seed';
 import { assertRegisteredWalletsConsistent } from '../support/invariants';
 import { queueDepth } from '../support/sqs-harness';
 import { connectSql } from '../support/sql';
@@ -153,23 +154,36 @@ test('bet, refundOf and rollbackOf build the bodies the specs send', () => {
   }
 });
 
-test('openWallet creates the wallet through the API and registers it for the invariant check', async () => {
-  const suite = await bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), instances: 1 });
+const fixtureSuite = (o: { instances?: number } = {}) => bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), instances: 1, ...o });
+
+test('openWallet creates the wallet through the API of a suite and registers it on that suite, whichever was booted last', async () => {
+  const a = await fixtureSuite();
+  const b = await fixtureSuite(); // booted after A: a registry that follows "the last suite" would send A's wallets to B
   try {
     const seen: unknown[] = [];
-    const api = {
-      createWallet: async (b: { playerId: string; initialBalance: { amount: string; currency: string } }) => {
-        seen.push(b);
-        return { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', playerId: b.playerId, balance: b.initialBalance, version: 1 };
-      },
+    const walletId = await insertWallet(a.sql, { balance: '0.00', version: 1 }); // a wallet that exists in A's database, and only there
+    a.apis[0]!.createWallet = async (body) => {
+      seen.push(body);
+      return { id: walletId, playerId: body.playerId, balance: body.initialBalance, version: 1 };
     };
-    const wallet = await openWallet(api, '1000.00');
+    const wallet = await openWallet(a.apis[0]!, '1000.00');
     expect(seen).toEqual([{ playerId: wallet.playerId, initialBalance: { amount: '1000.00', currency: 'BRL' } }]);
     expect(wallet.playerId).toMatch(/^[0-9a-f-]{36}$/);
-    // registered against the suite's database: the fake wallet is not there, so the check says so (and empties the registry)
-    await expect(assertRegisteredWalletsConsistent()).rejects.toThrow(/wallet-exists: wallet ffffffff-ffff-4fff-8fff-ffffffffffff/);
+    await assertRegisteredWalletsConsistent(); // registered on A, where it exists and is consistent
+
+    b.apis[0]!.createWallet = async (body) => ({ id: walletId, playerId: body.playerId, balance: body.initialBalance, version: 1 });
+    await openWallet(b.apis[0]!, '1.00');
+    await expect(assertRegisteredWalletsConsistent()).rejects.toThrow(new RegExp(`wallet-exists: wallet ${walletId}`)); // registered on B, where it does not
   } finally {
-    await suite.stop();
+    await a.stop();
+    await b.stop();
   }
-  await expect(openWallet({ createWallet: async () => { throw new Error('unreachable'); } }, '1.00')).rejects.toThrow(/needs a running suite/);
+});
+
+test('openWallet refuses an api that belongs to no running suite', async () => {
+  const suite = await fixtureSuite();
+  const api = suite.apis[0]!;
+  await suite.stop();
+  await expect(openWallet(api, '1.00')).rejects.toThrow(/needs the api of a running suite/);
+  await expect(openWallet(new ApiClient('http://127.0.0.1:1'), '1.00')).rejects.toThrow(/needs the api of a running suite/);
 });

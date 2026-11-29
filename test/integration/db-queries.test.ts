@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { waitForPg } from '../support/compose-wait';
-import { entries, eventsOfType, expectedEventIds, inboxRows, pendingOutbox } from '../support/db-queries';
+import { entries, eventsForTransaction, eventsOfType, expectedEventIds, inboxRows, pendingOutbox } from '../support/db-queries';
 import { openFixtureDatabase, seedConsistentWallet } from '../support/fixtures/ledger-seed';
 import type { SuiteDatabase } from '../support/suite-database';
 
@@ -62,4 +62,18 @@ test('expectedEventIds lists the id of every outbox row, published or not, in or
   await outbox(ids[1]!, 'B');
   await outbox(ids[2]!, 'C', { failed: true });
   expect(await expectedEventIds(db.sql)).toEqual(ids);
+});
+
+test('eventsForTransaction returns the outbox rows of one type that mention one transaction, oldest first', async () => {
+  const [t1, t2] = [crypto.randomUUID(), crypto.randomUUID()];
+  const row = (id: string, type: string, transactionId: string) =>
+    db.sql.query("insert into outbox_messages(id, aggregate_id, event_type, payload) values ($1, $2, $3, $4::jsonb)", [id, crypto.randomUUID(), type, JSON.stringify({ eventId: id, data: { transactionId } })]);
+  const [a, b, c, d] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  await row(a, 'WalletBalanceChanged', t1);
+  await row(b, 'WagerTransactionProcessed', t1);
+  await row(c, 'WalletBalanceChanged', t2);
+  await row(d, 'WalletBalanceChanged', t1);
+  expect(((await eventsForTransaction(db.sql, 'WalletBalanceChanged', t1)) as { id: string }[]).map((r) => r.id)).toEqual([a, d]);
+  expect(((await eventsForTransaction(db.sql, 'WalletBalanceChanged', t2)) as { id: string }[]).map((r) => r.id)).toEqual([c]);
+  expect(await eventsForTransaction(db.sql, 'WagerTransactionRejected', t1)).toEqual([]);
 });
