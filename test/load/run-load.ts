@@ -296,13 +296,14 @@ async function main(argv: string[]): Promise<number> {
   try {
     if (!cfg.stub && !cfg.baseUrls) {
       // on its own system: the processes, the database and the queues of the test infrastructure, with the proxies L-7 and L-8 need
-      suite = await bootSuite({ instances: 3, proxies: true, entry: cfg.entry, env: SHIPPED_TIMINGS });
+      // the proxies in processes of their own: inside this one, which makes the load, they would be a queue in front of the system's database
+      suite = await bootSuite({ instances: 3, proxies: 'process', entry: cfg.entry, env: SHIPPED_TIMINGS });
       cfg = {
         ...cfg,
         baseUrls: suite.cluster.instances.map((instance) => instance.baseUrl),
         databaseUrl: suite.db.url,
         infra: { queues: suite.queues, sqsProxy: suite.proxies!.sqs, pgProxy: suite.proxies!.pg },
-        note: 'A aplicação são três processos com todos os papéis e a configuração padrão do serviço: os tempos reduzidos que a suíte de testes usa não se aplicam aqui. O Postgres e o LocalStack são os da infraestrutura de teste, atrás de proxies TCP que as fases L-7 e L-8 cortam.',
+        note: 'A aplicação são três processos com todos os papéis e a configuração padrão do serviço: os tempos reduzidos que a suíte de testes usa não se aplicam aqui. O Postgres e o LocalStack são os da infraestrutura de teste, atrás de proxies TCP que as fases L-7 e L-8 cortam; cada proxy roda num processo próprio, fora do gerador.',
       };
     }
     const result = await runLoad(cfg);

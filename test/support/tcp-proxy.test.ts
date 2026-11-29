@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import type { Socket } from 'bun';
 import { holdsFor, pollUntil } from './poll';
 import { startTcpProxy } from './tcp-proxy';
+import { startTcpProxyProcess } from './tcp-proxy-process';
 
 type Plain = Socket<undefined>;
 const cleanups: (() => unknown)[] = [];
@@ -314,4 +315,27 @@ test('listenPort picks the port the proxy listens on', async () => {
   const wanted = freePort();
   const proxy = await startProxy(startUpstream().port, wanted);
   expect(proxy.port).toBe(wanted);
+});
+
+// For the load test: there the proxies are in the path of everything the system says to its database and its queue, for the whole run, and
+// inside the process of the generator every one of those bytes waited for an event loop that was busy making the load.
+test('a proxy in a process of its own forwards, refuses and resets when told to drop, forwards again, and goes away with its owner', async () => {
+  const upstream = startUpstream();
+  const proxy = await startTcpProxyProcess({ host: '127.0.0.1', port: upstream.port });
+  cleanups.push(() => proxy.close().catch(() => undefined));
+  const first = await connect(proxy.port);
+  sendAll(first.socket, Buffer.from('ping'));
+  await pollUntil(() => first.text() === 're:ping', { timeoutMs: 3_000, description: 'the answer through the proxy' });
+
+  proxy.setMode('drop'); // said to another process: it takes effect a moment later
+  await pollUntil(() => first.closed(), { timeoutMs: 3_000, description: 'the open connection to be reset' });
+  await pollUntil(async () => Bun.connect({ hostname: '127.0.0.1', port: proxy.port, socket: { data() {} } }).then((s) => (s.end(), false), () => true), { timeoutMs: 3_000, description: 'new connections to be refused' });
+
+  proxy.setMode('forward');
+  const again = await pollUntil(() => connect(proxy.port).catch(() => undefined), { timeoutMs: 3_000, description: 'the proxy to listen again' });
+  sendAll(again.socket, Buffer.from('pong'));
+  await pollUntil(() => again.text() === 're:pong', { timeoutMs: 3_000, description: 'the answer after the cut' });
+
+  await proxy.close();
+  await pollUntil(async () => Bun.connect({ hostname: '127.0.0.1', port: proxy.port, socket: { data() {} } }).then((s) => (s.end(), false), () => true), { timeoutMs: 3_000, description: 'the process of the proxy to be gone' });
 });

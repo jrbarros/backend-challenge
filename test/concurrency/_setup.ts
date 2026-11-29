@@ -12,6 +12,7 @@ import type { SqlClient } from '../support/sql';
 import { createQueues, type QueueSet } from '../support/sqs-harness';
 import { createSuiteDatabase, type MigrationRunner, type SuiteDatabase } from '../support/suite-database';
 import { startTcpProxy, type TcpProxy } from '../support/tcp-proxy';
+import { startTcpProxyProcess } from '../support/tcp-proxy-process';
 
 // What the app plans must provide; these three constants are the only place that knows.
 export const APP_ENTRY = 'src/main.ts';
@@ -42,7 +43,9 @@ export interface SuiteOptions {
   entry?: string;
   migrationsDir?: string;
   migrate?: MigrationRunner;
-  proxies?: boolean; // TCP proxies between the app and Postgres and between the app and SQS, for the specs that cut them
+  // TCP proxies between the app and Postgres and between the app and SQS, for the specs that cut them. 'process' puts each in a process of
+  // its own: under a load made by this process, proxies inside it would make the system wait for the event loop that makes the load.
+  proxies?: boolean | 'process';
 }
 export interface Suite {
   apis: ApiClient[];
@@ -77,7 +80,8 @@ export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
     // The spec's own handles (db, queues) stay direct; what the app is given goes through the proxies, when there are any.
     let proxies: Suite['proxies'];
     if (o.proxies) {
-      proxies = { pg: await startTcpProxy({ host: '127.0.0.1', port: TEST_PG_PORT }), sqs: await startTcpProxy({ host: '127.0.0.1', port: TEST_SQS_PORT }) };
+      const start = o.proxies === 'process' ? startTcpProxyProcess : startTcpProxy;
+      proxies = { pg: await start({ host: '127.0.0.1', port: TEST_PG_PORT }), sqs: await start({ host: '127.0.0.1', port: TEST_SQS_PORT }) };
       const { pg, sqs } = proxies;
       undo.push(() => Promise.all([pg.close(), sqs.close()]));
     }
