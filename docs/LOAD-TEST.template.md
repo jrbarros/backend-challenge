@@ -34,7 +34,8 @@ O gerador é um script em Bun que usa `fetch` com conexões persistentes. Cada f
 
 ## O que não se pode concluir
 
-- O gerador e o sistema rodam na mesma máquina e conversam por loopback: a CPU é disputada entre os dois e a rede não aparece nos números.
+- O gerador e o sistema rodam na mesma máquina e conversam por loopback: a CPU é disputada entre os dois e a rede entre máquinas não aparece nos números.
+- O banco e a fila rodam em contêineres. Onde o Docker roda dentro de uma máquina virtual (macOS, Windows), cada instrução SQL e cada chamada à fila atravessa a rede entre o sistema e essa máquina virtual, e esse caminho pode gastar mais processador do que o banco e a fila juntos: os números medem também esse caminho.
 - O LocalStack não é o SQS real: a latência, a vazão e o comportamento de FIFO dele não valem para a AWS.
 - A duração curta de cada fase (dezenas de segundos) não mostra degradação lenta, vazamentos nem o efeito de manutenção do banco.
 - Nas fases marcadas como laço fechado, a latência não inclui a fila que o gerador teria formado: só o laço aberto mede isso.

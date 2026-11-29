@@ -63,7 +63,7 @@ test('report contains every required section and the fixed limitations section',
   for (const text of ['### L-1 muitas wallets', '### L-2 wallet quente', 'fechado, 8 usuários', 'aberto, 300 req/s', 'aquecimento 10 s, regime 60 s, esfriamento 5 s', '24680', '400.0 req/s', '12.3 ms', '45.7 ms', '89.0 ms', '123.5 ms', '234.6 ms', '0.00%', '| 503 (contrapressão) | 40 |', '| 422 (negócio) | 600 |', '| 409 (conflito esperado) | 30 |', '| Conflitos de lock | 7 |', '| Lag máximo da outbox | 2.5 s |']) expect(md).toContain(text);
   // the fixed section: each limit that the run cannot get rid of
   const limits = md.slice(md.indexOf('## O que não se pode concluir'));
-  for (const text of ['mesma máquina', 'loopback', 'LocalStack não é o SQS real', 'duração curta', 'laço fechado', 'picos são amostras', 'ack HTTP não mede o consumidor', 'outro hardware', 'fsync']) expect(limits).toContain(text);
+  for (const text of ['mesma máquina', 'loopback', 'máquina virtual', 'LocalStack não é o SQS real', 'duração curta', 'laço fechado', 'picos são amostras', 'ack HTTP não mede o consumidor', 'outro hardware', 'fsync']) expect(limits).toContain(text);
   expect(md).toContain('**VÁLIDA**');
 });
 
