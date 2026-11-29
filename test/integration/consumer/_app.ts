@@ -26,7 +26,7 @@ export interface Booted {
   proxy?: TcpProxy; // in front of Postgres, when asked for
 }
 
-export function useConsumer(): (env?: Record<string, string>, o?: { proxy?: boolean }) => Promise<Booted> {
+export function useConsumer(): (env?: Record<string, string>, o?: { proxy?: boolean; queues?: QueueSet; start?: boolean }) => Promise<Booted> {
   const schema = useSchemaDb();
   const apps: CreatedApp[] = [];
   const proxies: TcpProxy[] = [];
@@ -36,7 +36,7 @@ export function useConsumer(): (env?: Record<string, string>, o?: { proxy?: bool
   }, 30_000);
   return async (env = {}, o = {}) => {
     const s = await schema();
-    const queues = await createQueues(`c-${uuid().slice(-12)}`);
+    const queues = o.queues ?? (await createQueues(`c-${uuid().slice(-12)}`)); // another instance may be started on the queues of one that exists
     let databaseUrl = appUrl(s.url);
     let proxy: TcpProxy | undefined;
     if (o.proxy) {
@@ -54,7 +54,7 @@ export function useConsumer(): (env?: Record<string, string>, o?: { proxy?: bool
     });
     const app = await createApp(config);
     apps.push(app);
-    app.start();
+    if (o.start !== false) app.start();
     return { app, queues, owner: s.owner, url: s.url, proxy };
   };
 }

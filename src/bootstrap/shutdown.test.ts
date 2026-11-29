@@ -58,3 +58,20 @@ test('the watchdog does not fire after a stop that finished in time', async () =
   await Bun.sleep(150);
   expect(exits).toEqual([0]); // and not [0, 1]
 });
+
+// With real signal listeners (SIGUSR2, emitted in process, not sent to the OS: nothing here can kill the runner). A listener installed with
+// `once` is gone after the first signal, and the second SIGTERM of a real process would then end it with its default action.
+test('the handler stays after the first signal: a second one finds it and does nothing', async () => {
+  const log: string[] = [];
+  const exits: number[] = [];
+  registerShutdown({ stoppers: [stopper('http', log)], graceMs: 1_000, signals: ['SIGUSR2'], exit: (code) => void exits.push(code) });
+  try {
+    process.emit('SIGUSR2');
+    expect(process.listenerCount('SIGUSR2')).toBe(1);
+    process.emit('SIGUSR2');
+    await Bun.sleep(60);
+    expect([log, exits]).toEqual([['http:start', 'http:stopped'], [0]]);
+  } finally {
+    process.removeAllListeners('SIGUSR2');
+  }
+});

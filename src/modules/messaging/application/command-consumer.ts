@@ -139,8 +139,8 @@ export class CommandConsumer {
 
   private async handleGroup(messages: Message[]): Promise<void> {
     for (const [i, message] of messages.entries()) {
-      if (this.d.breaker.state !== 'closed') {
-        await this.release(messages.slice(i)); // the database is out: what was not started is given back with no attempt spent
+      if (this.stopping.signal.aborted || this.d.breaker.state !== 'closed') {
+        await this.release(messages.slice(i)); // stopping, or the database is out: what was not started is given back at once, with no attempt spent
         return;
       }
       if (i > 0) await this.refresh(message); // the batch is handled in sequence, so the clock of each message starts when its turn does

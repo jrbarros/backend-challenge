@@ -13,6 +13,7 @@ import { AppMetrics } from '../modules/observability/metrics';
 import { CommandConsumer } from '../modules/messaging/application/command-consumer';
 import { DeadLetter } from '../modules/messaging/application/dead-letter';
 import { createSqsClient } from '../modules/messaging/application/sqs-client';
+import { GetQueueAttributesCommand } from '@aws-sdk/client-sqs';
 import { MessageFailuresRepository } from '../modules/messaging/infrastructure/message-failures.repository';
 import { InboxRepository } from '../modules/messaging/infrastructure/inbox.repository';
 import { OutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
@@ -30,6 +31,7 @@ import { FaultInjector } from '../shared/fault-injector';
 import { configureLogger, log } from '../shared/logger';
 import { type Clock, type IdGenerator, systemClock, uuidV7 } from '../shared/ports';
 import { AppModule } from './app.module';
+import type { Stopper } from './shutdown';
 import type { Services } from './services';
 
 // What a probe may take to connect and to answer: a dedicated connection, so a frozen server is told apart from a slow one.
@@ -39,7 +41,8 @@ export interface CreatedApp {
   app: INestApplication;
   services: Services;
   start(): void; // the background roles of the instance (the consumer today), after the objects exist and before traffic is expected
-  close(): Promise<void>;
+  stoppers: Stopper[]; // in the order they stop: the consumer, the HTTP server, the database
+  close(): Promise<void>; // all of them, in that order
 }
 
 export async function createApp(config: Config, overrides: { clock?: Clock; ids?: IdGenerator } = {}): Promise<CreatedApp> {
@@ -106,6 +109,17 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
 
   if (config.roles.has('consumer')) {
     const sqs = createSqsClient(config);
+    const probe = createSqsClient(config, { health: true });
+    const queueUrl = config.sqs.commandQueueUrl!;
+    // one attempt and one second, and it only asks: a queue that is not there is `down`, never created
+    health.register('sqs:transactions', async () => {
+      try {
+        await probe.send(new GetQueueAttributesCommand({ QueueUrl: queueUrl, AttributeNames: ['QueueArn'] }));
+        return 'up';
+      } catch {
+        return 'down';
+      }
+    });
     services.consumer = new CommandConsumer({ config, sqs, useCase: services.processWager, breaker, faults, metrics, deadLetter: new DeadLetter(sqs, config.sqs.dlqUrl!), db, failures: new MessageFailuresRepository() });
   }
 
@@ -125,17 +139,32 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     res.setHeader('x-correlation-id', correlationId);
     next();
   });
+  const stoppers: Stopper[] = [
+    ...(services.consumer ? [{ name: 'consumer', stop: () => services.consumer!.stop() }] : []),
+    {
+      name: 'http',
+      async stop() {
+        (app.getHttpServer() as { closeIdleConnections?: () => void }).closeIdleConnections?.(); // a keep-alive connection must not hold the stop
+        await app.close();
+      },
+    },
+    {
+      name: 'database',
+      async stop() {
+        breaker.dispose();
+        await db.close();
+      },
+    },
+  ];
   return {
     app,
     services,
     start() {
       services.consumer?.start();
     },
+    stoppers,
     async close() {
-      await services.consumer?.stop();
-      await app.close();
-      breaker.dispose();
-      await db.close();
+      for (const stopper of stoppers) await stopper.stop();
     },
   };
 }

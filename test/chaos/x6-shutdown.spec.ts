@@ -36,7 +36,7 @@ needs('submit', 'consumer')('X-6 SIGTERM with messages in flight exits 0 within 
 }, 180_000);
 
 needs('consumer')('X-6 SIGTERM with a stuck handler exits 1 before the grace runs out', async () => {
-  const { apis, queues, entry, env, proxies } = await httpOnly();
+  const { apis, sql, queues, entry, env, proxies } = await httpOnly();
   const { pg, sqs } = proxies!;
   const w = await openWallet(apis[0]!, '100.00');
   // a grace of 3 s, and timeouts so long that only the shutdown can end a handler
@@ -48,7 +48,11 @@ needs('consumer')('X-6 SIGTERM with a stuck handler exits 1 before the grace run
     proxyPorts: [pg.port, sqs.port],
   });
   try {
-    pg.setMode('blackhole'); // the handler goes stuck on its first query
+    // a new connection through a blackhole ends by the connect timeout of two seconds, which is shorter than this grace: the consumer first works
+    // once, so that the handler that goes stuck is stuck on a query of a connection it already has, which only the shutdown can end
+    await sendWagerMessage(queues, wagerMessage(bet(w, '1.00', `x6-${uuid()}-warm`)));
+    await pollUntil(async () => (await entries(sql, w.id, 'DEBIT')).length === 1, { timeoutMs: 20_000, intervalMs: 50, description: 'the consumer to apply a message and hold a connection' });
+    pg.setMode('blackhole');
     await sendWagerMessage(queues, wagerMessage(bet(w, '1.00', `x6-${uuid()}-stuck`)));
     await pollUntil(async () => (await queueDepth(queues.commands)).inFlight >= 1, { timeoutMs: 20_000, intervalMs: 100, description: 'the message to be in flight' });
 

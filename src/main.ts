@@ -14,20 +14,9 @@ try {
   process.exit(1);
 }
 
-const { app, services, start, close } = await createApp(config);
-registerShutdown({
-  graceMs: config.timings.shutdownGraceMs,
-  onStart: () => services.health.drain(),
-  stoppers: [
-    {
-      name: 'http',
-      async stop() {
-        (app.getHttpServer() as { closeIdleConnections?: () => void }).closeIdleConnections?.(); // a keep-alive connection must not hold the stop
-        await close();
-      },
-    },
-  ],
-});
+const { app, services, start, stoppers } = await createApp(config);
+// readiness goes down first, so that nothing new is sent here; then the consumer, the HTTP server and the database, one after the other
+registerShutdown({ graceMs: config.timings.shutdownGraceMs, onStart: () => services.health.drain(), stoppers });
 // the tests reach the instance on loopback; a container is reached on every interface
 await app.listen(config.port, config.nodeEnv === 'test' ? '127.0.0.1' : '0.0.0.0');
 start(); // the consumer begins after the port is open: an instance that is still starting does not take messages

@@ -40,6 +40,7 @@ export function registerShutdown(o: {
       exit(failed ? 1 : 0);
     })());
 
-  for (const signal of o.signals ?? ['SIGTERM', 'SIGINT']) process.once(signal, () => void trigger(signal));
+  // `on`, not `once`: after the first signal the handler must stay, or the second one finds none and kills the process with its default action
+  for (const signal of o.signals ?? ['SIGTERM', 'SIGINT']) process.on(signal, () => void trigger(signal));
   return { trigger };
 }
