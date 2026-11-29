@@ -8,7 +8,8 @@ import { type Suite, bet, bootSuite, openWallet } from '../../concurrency/_setup
 
 // One suite, with a proxy in front of Postgres: the first test reads it at boot, before any traffic; the last ones cut the database.
 let booting: Promise<Suite> | undefined;
-const suite = () => (booting ??= bootSuite({ instances: 1, proxies: true }));
+// No publisher role: the outbox tests below read the events as they were written, and a publisher (a default role since plan 6) would take them.
+const suite = () => (booting ??= bootSuite({ instances: 1, proxies: true, rolesPerInstance: [['http', 'consumer']] }));
 afterAll(async () => (await booting?.catch(() => undefined))?.stop());
 
 const COUNTERS = [

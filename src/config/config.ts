@@ -45,6 +45,9 @@ export interface Timings {
   outboxRetentionHours: number; // published events are kept this long
   inboxRetentionDays: number; // inbox rows and message_failures rows are kept this long
   purgeIntervalMs: number; // between two purges of old rows
+  pendingLeaseMs: number; // how long a worker's claim of a pending row holds it
+  pendingBatch: number; // pending rows a worker claims at once
+  pendingConcurrency: number; // wallets a worker resolves at once
 }
 
 export interface Config {
@@ -93,6 +96,9 @@ const TIMINGS: [Exclude<keyof Timings, 'outboxRequestTimeoutMs'>, string, number
   ['outboxRetentionHours', 'OUTBOX_RETENTION_HOURS', 72],
   ['inboxRetentionDays', 'INBOX_RETENTION_DAYS', 7],
   ['purgeIntervalMs', 'PURGE_INTERVAL_MS', 60_000],
+  ['pendingLeaseMs', 'PENDING_LEASE_MS', 30_000],
+  ['pendingBatch', 'PENDING_BATCH', 20],
+  ['pendingConcurrency', 'PENDING_CONCURRENCY', 4],
 ];
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
 const NODE_ENVS = ['development', 'test', 'production'] as const;

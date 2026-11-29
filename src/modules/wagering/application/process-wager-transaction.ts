@@ -13,26 +13,27 @@
 import { type Database, type Tx } from '../../../database/database';
 import { DbError, invariantViolation } from '../../../database/db-error';
 import type { RejectionCode } from '../../../shared/domain/failure-codes';
-import { pendingBackoffMs, pendingExpiresAt, type PendingTimings } from '../../../shared/domain/retry-policy';
+import { expiryOutcome, pendingBackoffMs, pendingExpiresAt, type PendingTimings, type ReferenceState } from '../../../shared/domain/retry-policy';
 import type { MoneyProps } from '../../../shared/domain/money';
 import { AppError } from '../../../shared/errors';
 import type { FaultInjector } from '../../../shared/fault-injector';
 import { log } from '../../../shared/logger';
 import type { Clock, IdGenerator } from '../../../shared/ports';
 import { classifyUniqueViolation } from '../../../shared/sqlstate';
-import { type EventContext, WagerTransactionPendingReference, WagerTransactionProcessed, WagerTransactionRejected, WalletBalanceChanged } from '../../messaging/domain/events';
+import { WagerTransactionPendingReference } from '../../messaging/domain/events';
 import type { InboxRepository } from '../../messaging/infrastructure/inbox.repository';
 import type { OutboxRepository } from '../../messaging/infrastructure/outbox.repository';
-import { WalletLedgerEntry } from '../../wallet/domain/ledger-entry';
 import type { Wallet } from '../../wallet/domain/wallet';
 import type { LedgerRepository } from '../../wallet/infrastructure/ledger.repository';
 import type { WalletRepository } from '../../wallet/infrastructure/wallet.repository';
 import type { SubmitCommand } from '../http/wagering.schemas';
 import { classifyIdempotency } from '../domain/idempotency';
 import { type Decision, type Reference, settleWager } from '../domain/settle-wager';
-import { WagerTransaction } from '../domain/wager-transaction';
+import { type SubmittedKind, WagerTransaction } from '../domain/wager-transaction';
+import { PendingRepository } from '../infrastructure/pending.repository';
 import type { StoredRow, TransactionRepository } from '../infrastructure/transaction.repository';
 import type { AppMetrics } from '../../observability/metrics';
+import { type FinalDecision, Finalizer } from './finalize';
 import type { WalletAdmission } from './wallet-admission';
 
 export type SubmitSource = { type: 'HTTP' } | { type: 'SQS'; consumerName: string; messageId: string; envelopeHash: string };
@@ -45,6 +46,8 @@ export interface SubmitResult {
   idempotentReplay: boolean;
 }
 
+export type PendingOutcome = 'PROCESSED' | 'REJECTED' | 'WAITING' | 'GAVE_UP';
+
 export interface ProcessDeps {
   db: Database;
   admission: WalletAdmission;
@@ -53,6 +56,7 @@ export interface ProcessDeps {
   transactions: TransactionRepository;
   outbox: OutboxRepository;
   inbox: InboxRepository;
+  pending?: PendingRepository; // the wake-up and the worker; stateless, so a default is made when it is not given
   metrics: AppMetrics;
   clock: Clock;
   ids: IdGenerator;
@@ -64,7 +68,13 @@ export interface ProcessDeps {
 const OUTCOME_EVENT = { PROCESSED: 'transaction_processed', REJECTED: 'transaction_rejected', PENDING_REFERENCE: 'transaction_pending_reference' } as const;
 
 export class ProcessWagerTransaction {
-  constructor(private readonly d: ProcessDeps) {}
+  private readonly pending: PendingRepository;
+  private readonly finalizer: Finalizer;
+
+  constructor(private readonly d: ProcessDeps) {
+    this.pending = d.pending ?? new PendingRepository();
+    this.finalizer = new Finalizer({ transactions: d.transactions, ledger: d.ledger, wallets: d.wallets, outbox: d.outbox, pending: this.pending, ids: d.ids });
+  }
 
   async execute(cmd: SubmitCommand, ctx: { correlationId: string; source: SubmitSource }): Promise<SubmitResult> {
     const started = performance.now();
@@ -88,6 +98,58 @@ export class ProcessWagerTransaction {
     } catch (error) {
       if (error instanceof AppError && (error.code === 'IDEMPOTENCY_CONFLICT' || error.code === 'EXTERNAL_TRANSACTION_CONFLICT')) this.d.metrics.conflict();
       throw error;
+    }
+  }
+
+  // The worker's turn on one pending row: a transaction of its own, in the order of the main path (the wallet, then the row, which is read again:
+  // another worker may have taken it, or something may have finished it). The reference is judged before the deadline; only a reference that is
+  // absent, or still waiting itself, is held against the row once the time is up. Time here is the database's. Returns how it ended.
+  async resolvePending(o: { transactionId: string; leaseMark: Date; correlationId: string }): Promise<PendingOutcome> {
+    const [owner] = await this.d.db.query<{ wallet_id: string }>('select wallet_id from wager_transactions where id = ?', [o.transactionId]);
+    if (!owner) return 'GAVE_UP';
+    let outcome: PendingOutcome;
+    try {
+      outcome = await this.d.admission.run(owner.wallet_id, () => this.d.db.transaction((tx) => this.resolveUnderLock(tx, o, owner.wallet_id)));
+    } catch (error) {
+      if (!(error instanceof AppError && error.code === 'WALLET_BUSY')) throw error;
+      outcome = 'GAVE_UP'; // a wallet with too much waiting: this row is skipped, its lease ends or a wake-up makes it due again
+    }
+    this.d.metrics.pendingResolved(outcome);
+    return outcome;
+  }
+
+  private async resolveUnderLock(tx: Tx, o: { transactionId: string; leaseMark: Date; correlationId: string }, walletId: string): Promise<PendingOutcome> {
+    const wallet = await this.d.wallets.lockForUpdate(tx, walletId);
+    if (!wallet) return 'GAVE_UP';
+    const pending = await this.pending.lockRow(tx, o.transactionId, o.leaseMark);
+    if (!pending || pending.status !== 'PENDING_REFERENCE' || !pending.leaseMarkMatches) return 'GAVE_UP'; // finished, or taken by another: nothing is written
+    const [{ now_ms: nowMs }] = await tx.query<{ now_ms: number }>('select (extract(epoch from clock_timestamp()) * 1000)::float8 as now_ms'); // the database's time as it is now, after the wait for the lock; the ORM driver returns timestamps as text
+    const databaseNow = new Date(nowMs);
+    const reference = await this.d.transactions.findReference(tx, pending.providerId, pending.referenceExternalTransactionId);
+    const state: ReferenceState = !reference ? 'ABSENT' : reference.status === 'PENDING' || reference.status === 'PENDING_REFERENCE' ? 'NON_TERMINAL' : 'TERMINAL';
+    const row = WagerTransaction.rehydrate(pending);
+    const now = this.d.clock.now();
+    const finish = async (decision: FinalDecision): Promise<PendingOutcome> => {
+      const done = await this.finalizer.finalize(tx, { wallet, row, decision, now, correlationId: o.correlationId });
+      return done.status;
+    };
+    const keepWaiting = async (): Promise<PendingOutcome> => {
+      const attempts = pending.attempts + 1;
+      await this.pending.scheduleNext(tx, pending.id, { attempts, nextAttemptAt: new Date(databaseNow.getTime() + pendingBackoffMs(attempts, this.d.timings, this.d.rng ?? Math.random)) });
+      return 'WAITING';
+    };
+    switch (expiryOutcome(databaseNow, pending.expiresAt, state)) {
+      case 'KEEP_WAITING':
+        return keepWaiting();
+      case 'REJECT_NOT_FOUND':
+        return finish({ action: 'REJECT', code: 'REFERENCE_NOT_FOUND' });
+      case 'REJECT_NOT_READY':
+        return finish({ action: 'REJECT', code: 'REFERENCE_NOT_READY' });
+      case 'RESOLVE': {
+        const request = { providerId: pending.providerId, playerId: pending.playerId, walletId: pending.walletId, roundId: pending.roundId, kind: pending.kind as SubmittedKind, money: pending.money, referenceExternalTransactionId: pending.referenceExternalTransactionId };
+        const decision = settleWager({ id: wallet.id, playerId: wallet.playerId, currency: wallet.currency, balance: wallet.balance }, request, reference ? { found: true, view: reference } : { found: false });
+        return decision.action === 'WAIT' ? keepWaiting() : finish(decision);
+      }
     }
   }
 
@@ -197,38 +259,19 @@ export class ProcessWagerTransaction {
   // Steps 7 and 8: the decision becomes the writes. The ledger entry and the wallet move together (the schema checks it at COMMIT); the events go
   // in the same transaction, so they exist exactly when the effect does.
   private async decideAndWrite(tx: Tx, wallet: Wallet, row: WagerTransaction, decision: Decision, correlationId: string, now: Date): Promise<SubmitResult> {
-    const context = (): EventContext => ({ eventId: this.d.ids.next(), correlationId, causationId: row.id, occurredAt: now });
     switch (decision.action) {
-      case 'APPLY': {
-        const version = wallet.version;
-        const moved = decision.direction === 'DEBIT' ? wallet.debit(decision.amount, now) : wallet.credit(decision.amount, now);
-        if (!moved.ok) throw invariantViolation(`the rule said APPLY and the wallet said ${moved.code}`);
-        row.markProcessed(decision.referenceTransactionId, now);
-        await this.d.transactions.finalize(tx, row, { resultBalance: wallet.balance });
-        await this.d.ledger.insert(tx, WalletLedgerEntry.create({ id: this.d.ids.next(), walletId: wallet.id, transactionId: row.id, line: moved.line, createdAt: now }));
-        await this.d.wallets.updateBalance(tx, wallet, version);
-        await this.d.outbox.insert(tx, WagerTransactionProcessed.from(row, { balance: wallet.balance, walletVersion: wallet.version }, context()));
-        await this.d.outbox.insert(tx, WalletBalanceChanged.from({ walletId: wallet.id, transactionId: row.id, line: moved.line }, context()));
-        return { transactionId: row.id, status: 'PROCESSED', balance: wallet.balance.toJSON(), idempotentReplay: false };
-      }
-      case 'NO_BALANCE_EFFECT': {
-        row.markProcessed(decision.referenceTransactionId, now);
-        await this.d.transactions.finalize(tx, row, { resultBalance: wallet.balance });
-        await this.d.outbox.insert(tx, WagerTransactionProcessed.from(row, { balance: wallet.balance, walletVersion: wallet.version }, context()));
-        return { transactionId: row.id, status: 'PROCESSED', balance: wallet.balance.toJSON(), idempotentReplay: false };
-      }
+      case 'APPLY':
+      case 'NO_BALANCE_EFFECT':
       case 'REJECT': {
-        row.reject(decision.code, now);
-        await this.d.transactions.finalize(tx, row, { resultBalance: wallet.balance });
-        await this.d.outbox.insert(tx, WagerTransactionRejected.from(row, { balance: wallet.balance }, context()));
-        return { transactionId: row.id, status: 'REJECTED', failureCode: decision.code, balance: wallet.balance.toJSON(), idempotentReplay: false };
+        const done = await this.finalizer.finalize(tx, { wallet, row, decision, now, correlationId });
+        return { transactionId: row.id, ...done, idempotentReplay: false };
       }
       case 'WAIT': {
         row.markPendingReference();
         const expiresAt = pendingExpiresAt(now, this.d.timings.ttlMs);
         const nextAttemptAt = new Date(now.getTime() + pendingBackoffMs(0, this.d.timings, this.d.rng ?? Math.random));
         await this.d.transactions.finalize(tx, row, { expiresAt, nextAttemptAt });
-        await this.d.outbox.insert(tx, WagerTransactionPendingReference.from(row, { expiresAt }, context()));
+        await this.d.outbox.insert(tx, WagerTransactionPendingReference.from(row, { expiresAt }, { eventId: this.d.ids.next(), correlationId, causationId: row.id, occurredAt: now }));
         return { transactionId: row.id, status: 'PENDING_REFERENCE', idempotentReplay: false };
       }
     }
