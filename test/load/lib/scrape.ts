@@ -115,6 +115,7 @@ export class MetricsScraper {
   private failed = 0;
   private stopping?: AbortController; // there while it runs
   private loops: Promise<void>[] = [];
+  private readonly turns = new Map<string, Promise<void>>(); // the last scrape asked of each url
 
   constructor(
     private readonly urls: string[],
@@ -128,7 +129,6 @@ export class MetricsScraper {
     this.loops = this.urls.map((url) => this.loop(url, signal));
   }
 
-  // One scrape at a time per url: a slow answer slows that url down instead of piling requests on an app that is already late.
   private async loop(url: string, signal: AbortSignal): Promise<void> {
     while (!signal.aborted) {
       await this.once(url);
@@ -136,7 +136,15 @@ export class MetricsScraper {
     }
   }
 
-  private async once(url: string): Promise<void> {
+  // One scrape at a time per url, whoever asks (the loop, scrapeNow, the last one of stop()): a slow answer slows that url down instead of
+  // piling requests on an app that is already late, and the scrapes of a url stay in the order they were taken.
+  private once(url: string): Promise<void> {
+    const turn = (this.turns.get(url) ?? Promise.resolve()).then(() => this.scrape(url));
+    this.turns.set(url, turn);
+    return turn;
+  }
+
+  private async scrape(url: string): Promise<void> {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(this.timeoutMs) });
       if (!res.ok) throw new Error(`${url} answered ${res.status}`);
@@ -146,13 +154,18 @@ export class MetricsScraper {
     }
   }
 
+  // A reading now, whether or not it is running: one scrape of every url, and the series so far with it.
+  async scrapeNow(): Promise<MetricSeries> {
+    await Promise.all(this.urls.map((url) => this.once(url)));
+    return new MetricSeries([...this.scrapes], this.failed);
+  }
+
   // Stops, takes one last scrape of every url (the final value is what counts for a counter), and gives the series.
   async stop(): Promise<MetricSeries> {
     this.stopping?.abort();
     await Promise.all(this.loops);
     this.loops = [];
     this.stopping = undefined;
-    await Promise.all(this.urls.map((url) => this.once(url)));
-    return new MetricSeries([...this.scrapes], this.failed);
+    return this.scrapeNow();
   }
 }

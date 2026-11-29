@@ -220,6 +220,27 @@ test('stop() in the middle of a scrape does not wait for the interval either', a
   expect(performance.now() - stopping).toBeLessThan(1_000);
 });
 
+test('scrapeNow takes a reading now, with or without start(), and gives the series so far', async () => {
+  let lag = 1;
+  const app = serve(() => `outbox_lag_seconds ${lag}\n`);
+  const scraper = new MetricsScraper([app.url], 60_000);
+  expect((await scraper.scrapeNow()).last('outbox_lag_seconds')).toBe(1);
+  lag = 5;
+  const series = await scraper.scrapeNow();
+  expect([series.last('outbox_lag_seconds'), series.max('outbox_lag_seconds')]).toEqual([5, 5]);
+  expect(app.hits.n).toBe(2); // nothing else was scraping
+});
+
+test('scrapeNow waits its turn behind a scrape in flight: one at a time per url, whoever asks', async () => {
+  const slow = serve(() => 'circuit_breaker_open 0\n', { delayMs: 80 });
+  const scraper = new MetricsScraper([slow.url], 10);
+  scraper.start();
+  await Bun.sleep(20); // a scrape of the loop is in flight
+  await Promise.all([scraper.scrapeNow(), scraper.scrapeNow()]);
+  await scraper.stop();
+  expect(slow.hits.peak).toBe(1);
+});
+
 test('stop() without start() and a second stop() give a series and do not fail', async () => {
   const good = serve(() => 'circuit_breaker_open 1\n');
   const scraper = new MetricsScraper([good.url], 50);
