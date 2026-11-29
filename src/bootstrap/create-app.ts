@@ -10,6 +10,9 @@ import { CircuitBreaker } from '../database/circuit-breaker';
 import { Database } from '../database/database';
 import { HealthRegistry } from '../modules/observability/health.registry';
 import { AppMetrics } from '../modules/observability/metrics';
+import { CommandConsumer } from '../modules/messaging/application/command-consumer';
+import { DeadLetter } from '../modules/messaging/application/dead-letter';
+import { createSqsClient } from '../modules/messaging/application/sqs-client';
 import { InboxRepository } from '../modules/messaging/infrastructure/inbox.repository';
 import { OutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
 import { CreateWallet } from '../modules/wallet/application/create-wallet';
@@ -34,6 +37,7 @@ const PROBE_TIMEOUT_MS = 1_500;
 export interface CreatedApp {
   app: INestApplication;
   services: Services;
+  start(): void; // the background roles of the instance (the consumer today), after the objects exist and before traffic is expected
   close(): Promise<void>;
 }
 
@@ -99,6 +103,11 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     }),
   };
 
+  if (config.roles.has('consumer')) {
+    const sqs = createSqsClient(config);
+    services.consumer = new CommandConsumer({ config, sqs, useCase: services.processWager, breaker, faults, metrics, deadLetter: new DeadLetter(sqs, config.sqs.dlqUrl!) });
+  }
+
   const app = await NestFactory.create(AppModule.forServices(services), { logger: false });
   app.useGlobalFilters(new ProblemFilter());
   // latency by the pattern of the route that answered (`/wallets/:id`), never by the path that was asked: the paths are unbounded, a label is not
@@ -118,7 +127,11 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
   return {
     app,
     services,
+    start() {
+      services.consumer?.start();
+    },
     async close() {
+      await services.consumer?.stop();
       await app.close();
       breaker.dispose();
       await db.close();

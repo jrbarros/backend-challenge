@@ -36,6 +36,7 @@ export interface Timings {
   walletMaxQueue: number;
   walletMaxWaitMs: number;
   messageMaxFailures: number;
+  consumerConcurrency: number; // receive loops of the consumer in one instance
   shutdownGraceMs: number;
 }
 
@@ -77,6 +78,7 @@ const TIMINGS: [keyof Timings, string, number][] = [
   ['walletMaxQueue', 'WALLET_MAX_QUEUE', 200],
   ['walletMaxWaitMs', 'WALLET_MAX_WAIT_MS', 5_000],
   ['messageMaxFailures', 'MESSAGE_MAX_FAILURES', 8],
+  ['consumerConcurrency', 'CONSUMER_CONCURRENCY', 10],
   ['shutdownGraceMs', 'SHUTDOWN_GRACE_MS', 20_000],
 ];
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];

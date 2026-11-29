@@ -14,7 +14,7 @@ try {
   process.exit(1);
 }
 
-const { app, services, close } = await createApp(config);
+const { app, services, start, close } = await createApp(config);
 registerShutdown({
   graceMs: config.timings.shutdownGraceMs,
   onStart: () => services.health.drain(),
@@ -30,4 +30,5 @@ registerShutdown({
 });
 // the tests reach the instance on loopback; a container is reached on every interface
 await app.listen(config.port, config.nodeEnv === 'test' ? '127.0.0.1' : '0.0.0.0');
+start(); // the consumer begins after the port is open: an instance that is still starting does not take messages
 log.info({ event: 'listening' });

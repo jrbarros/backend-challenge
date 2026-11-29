@@ -9,6 +9,7 @@ import type { ReconcileWallet } from '../modules/wallet/application/reconcile-wa
 import type { WalletQueries } from '../modules/wallet/application/wallet-queries';
 import type { TransactionQueries } from '../modules/wagering/application/transaction-queries';
 import type { ProcessWagerTransaction } from '../modules/wagering/application/process-wager-transaction';
+import type { CommandConsumer } from '../modules/messaging/application/command-consumer';
 import type { HealthRegistry } from '../modules/observability/health.registry';
 import type { AppMetrics } from '../modules/observability/metrics';
 
@@ -25,5 +26,6 @@ export interface Services {
   createWallet: CreateWallet;
   walletQueries: WalletQueries;
   reconcile: ReconcileWallet;
+  consumer?: CommandConsumer; // only with the consumer role
   transactionQueries: TransactionQueries;
 }

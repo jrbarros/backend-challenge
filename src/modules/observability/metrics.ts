@@ -31,6 +31,8 @@ export class AppMetrics {
   readonly outboxPublished = this.counter('outbox_published_total', 'Events this instance published');
   readonly breakerOpen = this.gauge('circuit_breaker_open', '1 while the circuit breaker of the database is open');
   readonly reconciliationMismatches = this.counter('reconciliation_mismatch_total', 'Reconciliations that found a wallet that does not add up');
+  readonly consumerMessages = this.counter('consumer_messages_total', 'Messages of the commands queue by how they ended here', ['outcome']);
+  readonly consumerReceiveErrors = this.counter('consumer_receive_errors_total', 'Receives from the commands queue that failed (the loop waits and tries again)');
   private readonly uniqueRetries = this.counter('idempotency_unique_retry_total', 'Claims that found their key already taken and answered from the stored row');
   private readonly reversalViolations = this.counter('reversal_unique_violation_total', 'Times the single-reversal index caught what the rule had let through');
   readonly collectErrors = this.counter('metrics_collect_errors_total', 'Scrapes in which a gauge could not read the database');
