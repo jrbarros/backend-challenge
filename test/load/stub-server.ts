@@ -1,6 +1,8 @@
 // A stand-in for the app with the contract of the spec, for the tests of the load generator itself: balances in cents in memory, idempotency by
 // key, 422 for a BET above the balance, reversals once, and knobs for latency, a stall at the start and a share of 500s. It is as slow or as
 // fast as its options say, which is what lets the generator be checked against a distribution it knows.
+import type { SqlClient } from '../support/sql';
+
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
 const cents = (amount: unknown): bigint | undefined => {
   if (typeof amount !== 'string' || !AMOUNT.test(amount)) return undefined;
@@ -12,25 +14,49 @@ const text = (value: bigint) => `${value / 100n}.${(value % 100n).toString().pad
 interface Wallet { id: string; playerId: string; currency: string; balance: bigint; version: number }
 interface Processed { id: string; walletId: string; effect: bigint; reversed: boolean }
 interface Stored { hash: string; status: number; body: Record<string, unknown> }
+// What persist writes: the rows of TEST-DESIGN section 3, in the shape the invariants and the reconciliation read.
+interface TxRow { id: string; providerId: string; externalId: string; key: string; walletId: string; kind: string; amount: string; currency: string; status: string; failureCode: string | null; referenceId: string | null; resultBalance: string | null }
+interface EntryRow { id: string; walletId: string; transactionId: string; direction: 'CREDIT' | 'DEBIT'; amount: string; currency: string; before: string; after: string; version: number }
 interface Body { providerId?: string; externalTransactionId?: string; walletId?: string; kind?: string; money?: { amount?: unknown; currency?: string }; referenceExternalTransactionId?: string }
 
 export interface StubOptions {
   latencyMs?: number | (() => number);
   stallFirstMs?: number; // every request in the first N ms waits until N ms after the start
   failRate?: number; // the share of requests answered with a 500
+  duplicateEffectAt?: number; // the Nth effect (a request that moves money) is applied a second time, as a transaction of its own: a system that holds together and is wrong
 }
 
-export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: string; close(): Promise<void>; walletBalances(): Map<string, string>; stallFor(ms: number): void }> {
+export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: string; close(): Promise<void>; walletBalances(): Map<string, string>; stallFor(ms: number): void; persist(sql: SqlClient): Promise<void> }> {
   const wallets = new Map<string, Wallet>();
   const players = new Set<string>();
   const keys = new Map<string, Stored>();
   const processed = new Map<string, Processed>(); // by provider:externalTransactionId
   const transactions = new Map<string, number>(); // wager_transactions_total{status,kind}
   const counters = { replays: 0, conflicts: 0 };
+  const txRows: TxRow[] = [];
+  const entryRows: EntryRow[] = [];
+  let effects = 0;
   let started = performance.now();
   let holdUntil = 0; // stallFor: requests that come in before this instant wait for it
 
   const json = (status: number, body: unknown) => Response.json(body, { status });
+
+  // The balance moves and the ledger says so, one entry for the transaction, at the new version of the wallet.
+  function applyEffect(wallet: Wallet, effect: bigint, transactionId: string): void {
+    wallet.balance += effect;
+    wallet.version++;
+    entryRows.push({
+      id: crypto.randomUUID(),
+      walletId: wallet.id,
+      transactionId,
+      direction: effect > 0n ? 'CREDIT' : 'DEBIT',
+      amount: text(effect < 0n ? -effect : effect),
+      currency: wallet.currency,
+      before: text(wallet.balance - effect),
+      after: text(wallet.balance),
+      version: wallet.version,
+    });
+  }
 
   function submit(key: string | null, raw: unknown): Response {
     if (!key) return json(400, { error: 'Idempotency-Key is required' });
@@ -68,18 +94,25 @@ export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: s
 
     let status = 201;
     let body: Record<string, unknown>;
+    const row: TxRow = { id: transactionId, providerId: b.providerId, externalId: b.externalTransactionId, key, walletId: wallet.id, kind: b.kind, amount: text(amount), currency: b.money!.currency ?? wallet.currency, status: 'REJECTED', failureCode: failureCode ?? null, referenceId: null, resultBalance: null };
     if (failureCode) {
       status = 422;
       body = { transactionId, status: 'REJECTED', failureCode, idempotentReplay: false };
     } else {
       if (effect !== 0n) {
-        wallet.balance += effect;
-        wallet.version++;
+        applyEffect(wallet, effect, transactionId);
+        if (o.duplicateEffectAt !== undefined && ++effects === o.duplicateEffectAt && wallet.balance + effect >= 0n) {
+          const again = crypto.randomUUID();
+          applyEffect(wallet, effect, again);
+          txRows.push({ ...row, id: again, externalId: `${row.externalId}-again`, key: `${key}-again`, status: 'PROCESSED', resultBalance: text(wallet.balance) });
+        }
       }
       if (reference) reference.reversed = true;
       processed.set(`${b.providerId}:${b.externalTransactionId}`, { id: transactionId, walletId: wallet.id, effect, reversed: false });
       body = { transactionId, status: 'PROCESSED', balance: { amount: text(wallet.balance), currency: wallet.currency }, idempotentReplay: false };
+      Object.assign(row, { status: 'PROCESSED', referenceId: reference?.id ?? null, resultBalance: text(wallet.balance) });
     }
+    txRows.push(row);
     const label = `status="${failureCode ? 'REJECTED' : 'PROCESSED'}",kind="${b.kind}"`;
     transactions.set(label, (transactions.get(label) ?? 0) + 1);
     keys.set(key, { hash, status, body });
@@ -118,6 +151,12 @@ export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: s
         players.add(unique);
         const wallet: Wallet = { id: crypto.randomUUID(), playerId: b.playerId, currency: b.initialBalance.currency, balance, version: 1 };
         wallets.set(wallet.id, wallet);
+        if (balance > 0n) {
+          // the opening: a transaction of its own and the first entry of the ledger, at version 1
+          const opening = crypto.randomUUID();
+          txRows.push({ id: opening, providerId: 'system', externalId: wallet.id, key: `opening:${wallet.id}`, walletId: wallet.id, kind: 'OPENING', amount: text(balance), currency: wallet.currency, status: 'PROCESSED', failureCode: null, referenceId: null, resultBalance: text(balance) });
+          entryRows.push({ id: crypto.randomUUID(), walletId: wallet.id, transactionId: opening, direction: 'CREDIT', amount: text(balance), currency: wallet.currency, before: '0.00', after: text(balance), version: 1 });
+        }
         return json(201, { id: wallet.id, playerId: wallet.playerId, balance: { amount: text(balance), currency: wallet.currency }, version: 1 });
       }
       const read = /^\/wallets\/([^/]+)$/.exec(pathname);
@@ -139,6 +178,47 @@ export async function startStubServer(o: StubOptions = {}): Promise<{ baseUrl: s
     walletBalances: () => new Map([...wallets.values()].map((w) => [w.id, text(w.balance)])),
     stallFor: (ms) => {
       holdUntil = performance.now() + ms;
+    },
+    // Everything the stub holds, as rows in a database with the fixture schema, once: for the reconciliation of a run against it.
+    persist: async (sql) => {
+      const chunks = <T>(rows: T[]): T[][] => Array.from({ length: Math.ceil(rows.length / 5_000) }, (_, i) => rows.slice(i * 5_000, (i + 1) * 5_000));
+      for (const rows of chunks([...wallets.values()])) {
+        await sql.query('insert into wallets(id, player_id, currency, balance, version) select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::numeric[], $5::int[])', [
+          rows.map((r) => r.id),
+          rows.map((r) => r.playerId),
+          rows.map((r) => r.currency),
+          rows.map((r) => text(r.balance)),
+          rows.map((r) => r.version),
+        ]);
+      }
+      for (const rows of chunks(txRows)) {
+        await sql.query(
+          `insert into wager_transactions(id, provider_id, external_transaction_id, idempotency_key, wallet_id, kind, amount, currency, status, failure_code, reference_transaction_id, result_balance_amount, result_balance_currency)
+           select * from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::numeric[], $8::text[], $9::text[], $10::text[], $11::uuid[], $12::numeric[], $13::text[])`,
+          [
+            rows.map((r) => r.id),
+            rows.map((r) => r.providerId),
+            rows.map((r) => r.externalId),
+            rows.map((r) => r.key),
+            rows.map((r) => r.walletId),
+            rows.map((r) => r.kind),
+            rows.map((r) => r.amount),
+            rows.map((r) => r.currency),
+            rows.map((r) => r.status),
+            rows.map((r) => r.failureCode),
+            rows.map((r) => r.referenceId),
+            rows.map((r) => r.resultBalance),
+            rows.map((r) => (r.resultBalance === null ? null : r.currency)),
+          ],
+        );
+      }
+      for (const rows of chunks(entryRows)) {
+        await sql.query(
+          `insert into wallet_ledger_entries(id, wallet_id, transaction_id, direction, amount, currency, balance_before, balance_after, wallet_version)
+           select * from unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::text[], $5::numeric[], $6::text[], $7::numeric[], $8::numeric[], $9::int[])`,
+          [rows.map((r) => r.id), rows.map((r) => r.walletId), rows.map((r) => r.transactionId), rows.map((r) => r.direction), rows.map((r) => r.amount), rows.map((r) => r.currency), rows.map((r) => r.before), rows.map((r) => r.after), rows.map((r) => r.version)],
+        );
+      }
     },
   };
 }
