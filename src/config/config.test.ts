@@ -14,7 +14,7 @@ test('the defaults are the values of production', () => {
   expect(c.timings).toEqual({
     pendingTtlMs: 3_600_000, pendingBackoffBaseMs: 1_000, pendingBackoffCapMs: 300_000, pendingPollMs: 1_000, recoveryGraceMs: 600_000, outboxLeaseMs: 30_000, outboxPollMs: 200,
     sqsVisibilityTimeoutS: 30, sqsLongPollS: 20, handlerTimeoutMs: 15_000, breakerCooldownMinMs: 1_000, breakerCooldownMaxMs: 30_000, lockTimeoutMs: 2_000, statementTimeoutMs: 5_000,
-    idleInTransactionTimeoutMs: 15_000, dbPoolMax: 10, dbAcquireTimeoutMs: 3_000, walletMaxInFlight: 1, walletMaxQueue: 200, walletMaxWaitMs: 5_000, messageMaxFailures: 8, consumerConcurrency: 10, shutdownGraceMs: 20_000,
+    idleInTransactionTimeoutMs: 15_000, dbPoolMax: 10, dbAcquireTimeoutMs: 3_000, outboxDbPoolMax: 3, walletMaxInFlight: 1, walletMaxQueue: 200, walletMaxWaitMs: 5_000, messageMaxFailures: 8, consumerConcurrency: 10, shutdownGraceMs: 20_000,
     outboxClaimBatch: 100, outboxBatchPerAggregate: 10, outboxParallelism: 5, outboxRequestTimeoutMs: 5_000, outboxRetentionHours: 72, inboxRetentionDays: 7, purgeIntervalMs: 60_000, pendingLeaseMs: 30_000, pendingBatch: 20, pendingConcurrency: 4,
   });
   expect(c.instanceId).not.toBe('');
@@ -25,13 +25,13 @@ test('every variable of the contract overrides its default', () => {
     PORT: '8080', INSTANCE_ID: 'i-7', APP_ROLES: 'http,worker', AWS_ENDPOINT_URL: 'http://127.0.0.1:14566', AWS_REGION: 'sa-east-1', LOG_LEVEL: 'warn',
     PENDING_TTL_MS: '3000', PENDING_BACKOFF_BASE_MS: '500', PENDING_BACKOFF_CAP_MS: '4000', PENDING_POLL_MS: '200', RECOVERY_GRACE_MS: '3000', OUTBOX_LEASE_MS: '2000', OUTBOX_POLL_MS: '100',
     SQS_VISIBILITY_TIMEOUT_S: '5', SQS_LONG_POLL_S: '1', HANDLER_TIMEOUT_MS: '3000', BREAKER_COOLDOWN_MIN_MS: '200', BREAKER_COOLDOWN_MAX_MS: '800', LOCK_TIMEOUT_MS: '500', STATEMENT_TIMEOUT_MS: '2000',
-    IDLE_IN_TRANSACTION_TIMEOUT_MS: '9000', DB_POOL_MAX: '2', DB_ACQUIRE_TIMEOUT_MS: '1500', WALLET_MAX_IN_FLIGHT: '2', WALLET_MAX_QUEUE: '5', WALLET_MAX_WAIT_MS: '300', MESSAGE_MAX_FAILURES: '3', CONSUMER_CONCURRENCY: '4', SHUTDOWN_GRACE_MS: '5000',
+    IDLE_IN_TRANSACTION_TIMEOUT_MS: '9000', DB_POOL_MAX: '2', DB_ACQUIRE_TIMEOUT_MS: '1500', OUTBOX_DB_POOL_MAX: '1', WALLET_MAX_IN_FLIGHT: '2', WALLET_MAX_QUEUE: '5', WALLET_MAX_WAIT_MS: '300', MESSAGE_MAX_FAILURES: '3', CONSUMER_CONCURRENCY: '4', SHUTDOWN_GRACE_MS: '5000',
     OUTBOX_CLAIM_BATCH: '50', OUTBOX_BATCH_PER_AGGREGATE: '5', OUTBOX_PARALLELISM: '2', OUTBOX_REQUEST_TIMEOUT_MS: '300', OUTBOX_RETENTION_HOURS: '24', INBOX_RETENTION_DAYS: '3', PURGE_INTERVAL_MS: '5000', PENDING_LEASE_MS: '9000', PENDING_BATCH: '7', PENDING_CONCURRENCY: '2',
   });
   expect([c.port, c.instanceId, [...c.roles].sort(), c.aws, c.logLevel]).toEqual([8080, 'i-7', ['http', 'worker'], { endpoint: 'http://127.0.0.1:14566', region: 'sa-east-1' }, 'warn']);
   expect(c.timings).toEqual({
     pendingTtlMs: 3000, pendingBackoffBaseMs: 500, pendingBackoffCapMs: 4000, pendingPollMs: 200, recoveryGraceMs: 3000, outboxLeaseMs: 2000, outboxPollMs: 100, sqsVisibilityTimeoutS: 5, sqsLongPollS: 1,
-    handlerTimeoutMs: 3000, breakerCooldownMinMs: 200, breakerCooldownMaxMs: 800, lockTimeoutMs: 500, statementTimeoutMs: 2000, idleInTransactionTimeoutMs: 9000, dbPoolMax: 2, dbAcquireTimeoutMs: 1500,
+    handlerTimeoutMs: 3000, breakerCooldownMinMs: 200, breakerCooldownMaxMs: 800, lockTimeoutMs: 500, statementTimeoutMs: 2000, idleInTransactionTimeoutMs: 9000, dbPoolMax: 2, dbAcquireTimeoutMs: 1500, outboxDbPoolMax: 1,
     walletMaxInFlight: 2, walletMaxQueue: 5, walletMaxWaitMs: 300, messageMaxFailures: 3, consumerConcurrency: 4, shutdownGraceMs: 5000,
     outboxClaimBatch: 50, outboxBatchPerAggregate: 5, outboxParallelism: 2, outboxRequestTimeoutMs: 300, outboxRetentionHours: 24, inboxRetentionDays: 3, purgeIntervalMs: 5000, pendingLeaseMs: 9000, pendingBatch: 7, pendingConcurrency: 2,
   });

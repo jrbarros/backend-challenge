@@ -6,6 +6,7 @@ import { needs } from '../support/caps';
 import { assertWalletConsistent } from '../support/invariants';
 import { pollUntil } from '../support/poll';
 import { holdRowLock, type SqlClient } from '../support/sql';
+import { pollForAllEvents } from '../support/sqs-harness';
 import { bet, openWallet } from '../concurrency/_setup';
 import { APP_NAME, useChaosSuite } from './_chaos';
 
@@ -85,4 +86,36 @@ needs('pool')('X-5 a dead idle client does not take the process down', async () 
   expect((await apis[0]!.health('live')).status).toBe(200);
   await pollUntil(async () => (await apis[0]!.submit(bet(w, '1.00', `x5-${run}-after`))).status === 201, { timeoutMs: 3_000, intervalMs: 100, description: 'the pool to serve again' });
   await assertWalletConsistent(sql, w.id);
+}, 60_000);
+
+// Found by tracing the publisher under the load run. It took a connection of the instance's pool for every statement (a claim, then a mark for
+// each call to the queue) and waited each time behind the requests: half of each of its cycles, and an outbox that fell behind for as long as
+// the instance was busy. It has connections of its own: requests that hold every connection of the pool do not hold the events.
+// the two requests hold their connections for six seconds unless their rows are released: longer than the event is given to arrive
+const heldByRequests = useChaosSuite({ instances: 1, env: { DB_POOL_MAX: '2', LOCK_TIMEOUT_MS: '6000', STATEMENT_TIMEOUT_MS: '8000' } });
+
+needs('pool', 'outbox')('X-5 the publisher does not wait for the pool of the requests: with every connection held by requests, an event is still published', async () => {
+  const { apis, sql, db, queues } = await heldByRequests();
+  const api = apis[0]!;
+  const run = uuid();
+  const [a1, a2] = [await openWallet(api, '100.00'), await openWallet(api, '100.00')];
+  const locks = [await holdRowLock(db.url, 'wallets', a1.id), await holdRowLock(db.url, 'wallets', a2.id)];
+  let settled = 0;
+  const holders = [a1, a2].map((w, i) => api.submit(bet(w, '1.00', `x5-${run}-hold${i}`)).finally(() => settled++));
+  try {
+    // both connections of the pool are now in a transaction that waits for its row
+    await pollUntil(
+      async () => (await sql.query(`select 1 from pg_stat_activity where datname = $1 and application_name = $2 and wait_event_type = 'Lock'`, [db.name, APP_NAME])).length === 2,
+      { timeoutMs: 3_000, intervalMs: 50, description: 'the two requests to hold the two connections' },
+    );
+    const id = uuid();
+    await sql.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) values ($1, $2, 'WalletBalanceChanged', $3::jsonb)`, [id, uuid(), JSON.stringify({ eventId: id })]);
+    const received = await pollForAllEvents(queues.events, [id], { timeoutMs: 3_000 });
+    expect(received.some((e) => e.eventId === id)).toBe(true);
+    expect(settled).toBe(0); // the requests still hold both connections: the event did not wait for them
+  } finally {
+    for (const lock of locks) await lock.release();
+  }
+  for (const answer of await Promise.all(holders)) expect(answer.status).toBe(201);
+  for (const w of [a1, a2]) await assertWalletConsistent(sql, w.id);
 }, 60_000);

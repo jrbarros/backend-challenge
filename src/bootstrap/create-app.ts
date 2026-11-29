@@ -66,15 +66,15 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
   }
   const metrics = new AppMetrics();
   let breaker!: CircuitBreaker; // made right after the database, which it probes; the database does not fail before its first use
-  const db = await Database.create({
+  const databaseOptions = {
     databaseUrl: config.databaseUrl,
-    poolMax: t.dbPoolMax,
     acquireTimeoutMs: t.dbAcquireTimeoutMs,
     lockTimeoutMs: t.lockTimeoutMs,
     statementTimeoutMs: t.statementTimeoutMs,
     idleInTransactionTimeoutMs: t.idleInTransactionTimeoutMs,
     onInfraFailure: () => breaker.reportInfraFailure(),
-  });
+  };
+  const db = await Database.create({ ...databaseOptions, poolMax: t.dbPoolMax });
   breaker = new CircuitBreaker({
     minCooldownMs: t.breakerCooldownMinMs,
     maxCooldownMs: t.breakerCooldownMaxMs,
@@ -150,6 +150,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
 
   const publisherClients: { destroy(): void }[] = [];
   let retention: RetentionJob | undefined;
+  let outboxDb: Database | undefined;
   if (config.roles.has('publisher')) {
     const events = createSqsClient(config, { requestTimeoutMs: t.outboxRequestTimeoutMs, maxAttempts: 1 }); // one attempt: the outbox is the retry
     const probe = createSqsClient(config, { health: true });
@@ -163,7 +164,11 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
         return 'down';
       }
     });
-    services.publisher = new OutboxPublisher({ config, claims: new OutboxClaimRepository(db), sender: new BatchSender(events, eventsUrl), faults, metrics });
+    // The publisher has connections of its own. It takes one for every statement (a claim, then a mark for each call to the queue), and through
+    // the pool of the instance each of them waited behind the requests: half of its cycle while the instance was busy, and an outbox that fell
+    // behind for as long as that lasted (record 0011).
+    outboxDb = await Database.create({ ...databaseOptions, poolMax: t.outboxDbPoolMax });
+    services.publisher = new OutboxPublisher({ config, claims: new OutboxClaimRepository(outboxDb), sender: new BatchSender(events, eventsUrl), faults, metrics });
     retention = new RetentionJob(config, new RetentionRepository(db)); // ages out what the publisher and the consumer left behind
   }
 
@@ -205,6 +210,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
               await retention?.stop();
               await services.publisher!.stop();
               for (const client of publisherClients) client.destroy();
+              await outboxDb?.close();
             },
           },
         ]

@@ -146,6 +146,7 @@ Everything is an environment variable, read and checked once at the start: a wro
 | `IDLE_IN_TRANSACTION_TIMEOUT_MS` | 15000 | how long the server keeps a transaction that says nothing |
 | `DB_POOL_MAX` | 10 | connections of one instance |
 | `DB_ACQUIRE_TIMEOUT_MS` | 3000 | how long a request waits for a connection of the pool (then 503 `DEPENDENCY_UNAVAILABLE`) |
+| `OUTBOX_DB_POOL_MAX` | 3 | connections the publisher of one instance has of its own, apart from the pool of the requests |
 | `WALLET_MAX_IN_FLIGHT` | 1 | transactions of one wallet that run at the same time in one instance |
 | `WALLET_MAX_QUEUE` | 200 | requests of one wallet that may wait their turn in one instance |
 | `WALLET_MAX_WAIT_MS` | 5000 | how long a request waits its turn (then 503 `WALLET_BUSY`) |
