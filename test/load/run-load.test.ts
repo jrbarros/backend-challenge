@@ -111,6 +111,11 @@ test('a phase report keeps the numbers of the phase and adds its name in the pla
   expect(phaseReport(result, 'x', { mode: 'open', ratePerSec: 300 }, { warmupMs: 1, steadyMs: 2, cooldownMs: 3 }, { lockConflicts: 0, maxOutboxLagS: 0 })).toMatchObject({ params: '300 req/s', warmupMs: 1, cooldownMs: 3, durationMs: 60_000 });
 });
 
+test('parseArgs reads the entry of the app, for a system that is not at the usual place', () => {
+  expect(parseArgs(['--entry', 'src/other.ts']).entry).toBe('src/other.ts');
+  expect(() => parseArgs(['--entry'])).toThrow(/needs a value/);
+});
+
 test('paramsOf says the load in words', () => {
   expect(paramsOf({ mode: 'closed', concurrency: 8 })).toBe('8 usuários');
   expect(paramsOf({ mode: 'open', ratePerSec: 100 })).toBe('100 req/s');
@@ -118,14 +123,14 @@ test('paramsOf says the load in words', () => {
 
 test('the full profile on its own system fails with exit 2 and says the app is missing, before anything is created', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'run-load-'));
-  const proc = Bun.spawn([process.execPath, 'run', 'test/load/run-load.ts', '--profile', 'full', '--out', join(dir, 'LOAD-TEST.md'), '--results-dir', join(dir, 'results')], {
+  const proc = Bun.spawn([process.execPath, 'run', 'test/load/run-load.ts', '--profile', 'full', '--entry', 'src/nope.ts', '--out', join(dir, 'LOAD-TEST.md'), '--results-dir', join(dir, 'results')], {
     cwd: join(import.meta.dir, '..', '..'),
     stdout: 'pipe',
     stderr: 'pipe',
   });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   expect(code).toBe(2);
-  expect(err).toMatch(/run-load: .*src\/main\.ts/);
+  expect(err).toMatch(/run-load: .*src\/nope\.ts/);
   expect(out).toBe('');
   expect(() => readFileSync(join(dir, 'LOAD-TEST.md'))).toThrow(); // no report of a run that did not happen
 });

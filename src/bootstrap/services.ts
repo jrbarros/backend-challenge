@@ -1,0 +1,19 @@
+// The objects of one instance, built once by createApp and handed to the controllers through one token. The wiring is written out by hand in
+// the composition root instead of being resolved by the container: every dependency is visible in one place, and a test can build a part of it.
+import type { Config } from '../config/config';
+import type { Database } from '../database/database';
+import type { CreateWallet } from '../modules/wallet/application/create-wallet';
+import type { ProcessWagerTransaction } from '../modules/wagering/application/process-wager-transaction';
+import type { HealthRegistry } from '../modules/observability/health.registry';
+import type { AppMetrics } from '../modules/observability/metrics';
+
+export const SERVICES = Symbol('SERVICES');
+
+export interface Services {
+  config: Config;
+  db: Database;
+  metrics: AppMetrics;
+  health: HealthRegistry;
+  processWager: ProcessWagerTransaction;
+  createWallet: CreateWallet;
+}

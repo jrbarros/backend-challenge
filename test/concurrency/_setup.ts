@@ -3,7 +3,7 @@
 // missing capability costs nothing and needs no app.
 import { afterAll } from 'bun:test';
 import { ApiClient, type WalletView } from '../support/api-client';
-import { APP_ROLE_PASSWORD } from '../support/app-role';
+import { APP_ROLE_PASSWORD, appUrl } from '../support/app-role';
 import { money, type SubmitBody, uuid, wagerBody } from '../support/builders';
 import { assertEntryExists, type Cluster, startCluster } from '../support/cluster';
 import { TEST_ADMIN_URL, TEST_PG_PORT, TEST_SQS_PORT, waitForInfra } from '../support/compose-wait';
@@ -70,6 +70,7 @@ export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
   };
   try {
     const migrationsDir = o.migrationsDir ?? MIGRATIONS_DIR;
+    const runtimeRole = migrationsDir === MIGRATIONS_DIR;
     const db = await createSuiteDatabase({ adminUrl: TEST_ADMIN_URL, migrationsDir, runMigrations: o.migrate ?? appMigrator() });
     undo.push(() => db.drop());
     const queues = await createQueues(`s-${uuid().slice(-12)}`);
@@ -87,7 +88,8 @@ export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
       return u.toString();
     };
     const env = {
-      DATABASE_URL: via(db.url, proxies?.pg),
+      // the app runs as the runtime role whenever the suite uses its own migrations: a missing grant must fail a spec, not a deployment
+      DATABASE_URL: via(runtimeRole ? appUrl(db.url) : db.url, proxies?.pg),
       AWS_ENDPOINT_URL: `http://127.0.0.1:${proxies?.sqs.port ?? TEST_SQS_PORT}`,
       AWS_REGION: 'us-east-1',
       AWS_ACCESS_KEY_ID: 'test',

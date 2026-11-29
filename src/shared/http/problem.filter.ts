@@ -13,7 +13,7 @@ export class ProblemFilter implements ExceptionFilter {
     const req = http.getRequest<Request>();
     const error = toAppError(exception);
     const header = req.headers['x-correlation-id'];
-    const correlationId = currentCorrelationId() ?? (typeof header === 'string' && header !== '' ? header : crypto.randomUUID());
+    const correlationId = (res.locals?.correlationId as string | undefined) ?? currentCorrelationId() ?? (typeof header === 'string' && header !== '' ? header : crypto.randomUUID());
     if (error.status >= 500) log.error({ event: 'request_failed', errorCode: error.code, correlationId });
     res.status(error.status);
     if (error.retryAfterS !== undefined) res.setHeader('retry-after', String(error.retryAfterS));

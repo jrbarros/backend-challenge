@@ -1,0 +1,90 @@
+// The composition root: builds the objects of an instance from its configuration, wires the controllers and the filter, and hands back the
+// application with what it takes to stop it. Nothing here connects to Postgres or to SQS: the pool connects when it is used, so an instance that
+// starts while a dependency is down stays alive and says so in its readiness.
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import type { INestApplication } from '@nestjs/common';
+import type { NextFunction, Request, Response } from 'express';
+import type { Config } from '../config/config';
+import { Database } from '../database/database';
+import { HealthRegistry } from '../modules/observability/health.registry';
+import { AppMetrics } from '../modules/observability/metrics';
+import { OutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
+import { CreateWallet } from '../modules/wallet/application/create-wallet';
+import { LedgerRepository } from '../modules/wallet/infrastructure/ledger.repository';
+import { WalletRepository } from '../modules/wallet/infrastructure/wallet.repository';
+import { ProcessWagerTransaction } from '../modules/wagering/application/process-wager-transaction';
+import { WalletAdmission } from '../modules/wagering/application/wallet-admission';
+import { TransactionRepository } from '../modules/wagering/infrastructure/transaction.repository';
+import { ProblemFilter } from '../shared/http/problem.filter';
+import { configureLogger } from '../shared/logger';
+import { type Clock, type IdGenerator, systemClock, uuidV7 } from '../shared/ports';
+import { AppModule } from './app.module';
+import type { Services } from './services';
+
+export interface CreatedApp {
+  app: INestApplication;
+  services: Services;
+  close(): Promise<void>;
+}
+
+export async function createApp(config: Config, overrides: { clock?: Clock; ids?: IdGenerator } = {}): Promise<CreatedApp> {
+  configureLogger({ level: config.logLevel, instanceId: config.instanceId });
+  const t = config.timings;
+  const metrics = new AppMetrics();
+  const db = await Database.create({
+    databaseUrl: config.databaseUrl,
+    poolMax: t.dbPoolMax,
+    acquireTimeoutMs: t.dbAcquireTimeoutMs,
+    lockTimeoutMs: t.lockTimeoutMs,
+    statementTimeoutMs: t.statementTimeoutMs,
+    idleInTransactionTimeoutMs: t.idleInTransactionTimeoutMs,
+  });
+  const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository() };
+  const clock = overrides.clock ?? systemClock;
+  const ids = overrides.ids ?? uuidV7;
+  const health = new HealthRegistry();
+  health.register('postgres', async () => {
+    try {
+      await db.ping(1_000);
+      return 'up';
+    } catch {
+      return 'down';
+    }
+  });
+  const services: Services = {
+    config,
+    db,
+    metrics,
+    health,
+    createWallet: new CreateWallet(db, repos.wallets, repos.ledger, repos.transactions, repos.outbox, clock, ids),
+    processWager: new ProcessWagerTransaction({
+      db,
+      metrics,
+      ...repos,
+      admission: new WalletAdmission({ maxInFlight: t.walletMaxInFlight, maxQueue: t.walletMaxQueue, maxWaitMs: t.walletMaxWaitMs }),
+      clock,
+      ids,
+      timings: { ttlMs: t.pendingTtlMs, backoffBaseMs: t.pendingBackoffBaseMs, backoffCapMs: t.pendingBackoffCapMs },
+    }),
+  };
+
+  const app = await NestFactory.create(AppModule.forServices(services), { logger: false });
+  app.useGlobalFilters(new ProblemFilter());
+  // the correlation id: the one the caller sent, or one made here, and echoed so that both sides can find the request in their logs
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const sent = req.headers['x-correlation-id'];
+    const correlationId = typeof sent === 'string' && sent !== '' && sent.length <= 128 ? sent : crypto.randomUUID();
+    res.locals.correlationId = correlationId;
+    res.setHeader('x-correlation-id', correlationId);
+    next();
+  });
+  return {
+    app,
+    services,
+    async close() {
+      await app.close();
+      await db.close();
+    },
+  };
+}

@@ -40,10 +40,11 @@ export interface LoadConfig {
   stubCorrupt: boolean;
   baseUrls?: string[]; // the app, when it is not the stub
   databaseUrl?: string;
+  entry?: string; // the entry of the app when it is not at src/main.ts
   infra?: InfraTargets; // what L-5 to L-8 need; without it they are not run
 }
 
-const USAGE = 'usage: bun run test:load [--profile smoke|full] [--out docs/LOAD-TEST.md] [--results-dir load-results] [--stub [--stub-corrupt]] [--urls http://a,http://b --database-url postgres://...]';
+const USAGE = 'usage: bun run test:load [--profile smoke|full] [--out docs/LOAD-TEST.md] [--results-dir load-results] [--stub [--stub-corrupt]] [--urls http://a,http://b --database-url postgres://...] [--entry src/main.ts]';
 
 export function parseArgs(argv: string[]): LoadConfig {
   const cfg: LoadConfig = { profile: 'full', outPath: 'docs/LOAD-TEST.md', resultsDir: 'load-results', stub: false, stubCorrupt: false };
@@ -66,6 +67,9 @@ export function parseArgs(argv: string[]): LoadConfig {
         break;
       case '--results-dir':
         cfg.resultsDir = value(i++);
+        break;
+      case '--entry':
+        cfg.entry = value(i++);
         break;
       case '--stub':
         cfg.stub = true;
@@ -277,7 +281,7 @@ async function main(argv: string[]): Promise<number> {
   try {
     if (!cfg.stub && !cfg.baseUrls) {
       // on its own system: the processes, the database and the queues of the test infrastructure, with the proxies L-7 and L-8 need
-      suite = await bootSuite({ instances: 3, proxies: true });
+      suite = await bootSuite({ instances: 3, proxies: true, entry: cfg.entry });
       cfg = { ...cfg, baseUrls: suite.cluster.instances.map((instance) => instance.baseUrl), databaseUrl: suite.db.url, infra: { queues: suite.queues, sqsProxy: suite.proxies!.sqs, pgProxy: suite.proxies!.pg } };
     }
     const result = await runLoad(cfg);
