@@ -239,6 +239,21 @@ needs('outbox')('with the events queue out and a backlog larger than a claim, a 
   expect(new Set(received.map((e) => e.eventId))).toEqual(new Set(ids));
 }, 120_000);
 
+// Found by the load run: the publishers of three instances stopped for good, one after the other, each waiting for an answer of the queue that
+// never came. The SDK had only written a warning when the time of the request passed.
+needs('outbox')('a call to the queue that never answers does not hold the publisher: it gives up in the time of a request, the events are tried again, and they are sent when the queue answers', async () => {
+  const b = await bed({ viaProxy: true });
+  const ids = [await write(b.owner, uuid()), await write(b.owner, uuid())];
+  b.proxy!.setMode('blackhole'); // the connection is taken and nothing ever comes back
+  const { publisher } = b.publisher(); // with a lease of 4 s a request has one second
+  const cycle = await Promise.race([publisher.runOnce(), Bun.sleep(6_000).then(() => 'still waiting' as const)]);
+  expect(cycle).toEqual({ claimed: 2, published: 0, retried: 2, failed: 0 });
+  b.proxy!.setMode('forward');
+  publisher.start();
+  const received = await pollForAllEvents(b.queues.events, ids, { timeoutMs: 30_000 });
+  expect(new Set(received.map((e) => e.eventId))).toEqual(new Set(ids));
+}, 60_000);
+
 needs('outbox')('runOnce claims, sends and marks one cycle and says how it went; stop finishes the cycle and a second stop is harmless', async () => {
   const b = await bed();
   const aggregate = uuid();
