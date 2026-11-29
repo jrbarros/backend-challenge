@@ -34,6 +34,14 @@ export interface WagerTransactionState extends Omit<CreateWagerTransactionProps,
   processedAt?: Date;
 }
 
+// The side of the entry that undoes the entry of a transaction of this kind: a BET took money, so reversing it gives it back; a WIN and a
+// REFUND gave money, so reversing them takes it back. Shared with the settlement policy so the rule is written once.
+export function reversalDirection(referenceKind: WagerKind): LedgerDirection {
+  if (referenceKind === 'BET') return 'CREDIT';
+  if (referenceKind === 'WIN' || referenceKind === 'REFUND') return 'DEBIT';
+  throw new DomainError(`a ${referenceKind} cannot be reversed`);
+}
+
 const TERMINAL: readonly WagerStatus[] = ['PROCESSED', 'REJECTED', 'FAILED'];
 
 export class WagerTransaction {
@@ -148,9 +156,7 @@ export class WagerTransaction {
         throw new DomainError('a LOSS moves nothing and has no ledger entry');
       case 'ROLLBACK': {
         if (!reference) throw new DomainError('a ROLLBACK takes its direction from the transaction it reverses');
-        if (reference.kind === 'BET') return 'CREDIT'; // it gives the bet back
-        if (reference.kind === 'WIN' || reference.kind === 'REFUND') return 'DEBIT'; // it takes the prize or the refund back
-        throw new DomainError(`a ${reference.kind} cannot be reversed by a ROLLBACK`);
+        return reversalDirection(reference.kind);
       }
     }
   }
