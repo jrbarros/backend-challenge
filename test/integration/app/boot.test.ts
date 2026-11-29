@@ -115,9 +115,10 @@ function idleUntilClosed(port: number, waitMs: number): Promise<number | 'still 
   });
 }
 
-// Found by the load bench in containers: two requests in 67 580 were reset. The runtime closes a connection that was idle for five seconds
-// (Node's default, which Bun follows since 1.4), and a client that picks that connection up at that instant gets a reset instead of an
-// answer. A load balancer keeps its idle connections for sixty seconds: the server has to keep them longer than whoever is in front of it.
+// Found after the load bench in containers had two requests in 67 580 fail. The runtime closes a connection that was idle for five seconds
+// (Node's default; measured, Bun 1.4.5 closes it after six and Bun 1.3.5 did not close it at all), and a client that sends a request on that
+// connection at that instant gets a reset instead of an answer: `fetch` of Bun does not try again. A load balancer keeps its idle connections
+// for sixty seconds: the server has to keep them longer than whoever is in front of it.
 needs('health')('an idle connection is kept for as long as the configuration says: a minute and five seconds unless told otherwise, never the five seconds of the runtime', async () => {
   const kept = await suite();
   expect(await idleUntilClosed(kept.cluster.instances[0]!.port, 6_500)).toBe('still open');

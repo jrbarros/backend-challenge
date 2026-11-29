@@ -839,7 +839,7 @@
   {"id": "rep-started", "file": "test/load/lib/report.ts", "old": "STARTED_AT: r.startedAt,", "new": "STARTED_AT: '',", "tests": ["test/load/lib/report.test.ts"]},
   {"id": "rep-method", "file": "test/load/lib/report.ts", "old": "METHOD: r.method,", "new": "METHOD: '',", "tests": ["test/load/lib/report.test.ts"]},
   {"id": "rep-phases-joined", "file": "test/load/lib/report.ts", "old": "r.phases.map((p) => phaseTable(p)).join('\\n\\n')", "new": "r.phases.map((p) => phaseTable(p)).join('\\n')", "tests": ["test/load/lib/report.test.ts"]},
-  {"id": "tpl-limit-0", "file": "docs/LOAD-TEST.template.md", "old": "O gerador e o sistema rodam na mesma máquina e conversam por loopback", "new": "xx", "tests": ["test/load/lib/report.test.ts"]},
+  {"id": "tpl-limit-0", "file": "docs/LOAD-TEST.template.md", "old": "O gerador e o sistema rodam na mesma máquina (por loopback, ou na mesma rede do Docker)", "new": "xx", "tests": ["test/load/lib/report.test.ts"]},
   {"id": "tpl-limit-1", "file": "docs/LOAD-TEST.template.md", "old": "O LocalStack não é o SQS real", "new": "xx", "tests": ["test/load/lib/report.test.ts"]},
   {"id": "tpl-limit-2", "file": "docs/LOAD-TEST.template.md", "old": "A duração curta de cada fase", "new": "xx", "tests": ["test/load/lib/report.test.ts"]},
   {"id": "tpl-limit-3", "file": "docs/LOAD-TEST.template.md", "old": "Nas fases marcadas como laço fechado", "new": "xx", "tests": ["test/load/lib/report.test.ts"]},
