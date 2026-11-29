@@ -14,7 +14,14 @@ try {
   process.exit(1);
 }
 
-const { app, services, start, stoppers } = await createApp(config);
+let created: Awaited<ReturnType<typeof createApp>>;
+try {
+  created = await createApp(config);
+} catch (error) {
+  console.error(error instanceof ConfigError ? error.message : error); // what is wrong with the setup, said once, and not a stack
+  process.exit(1);
+}
+const { app, services, start, stoppers } = created;
 // readiness goes down first, so that nothing new is sent here; then the consumer, the HTTP server and the database, one after the other
 registerShutdown({ graceMs: config.timings.shutdownGraceMs, onStart: () => services.health.drain(), stoppers });
 // the tests reach the instance on loopback; a container is reached on every interface

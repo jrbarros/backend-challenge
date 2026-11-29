@@ -14,6 +14,9 @@ import { CommandConsumer } from '../modules/messaging/application/command-consum
 import { DeadLetter } from '../modules/messaging/application/dead-letter';
 import { createSqsClient } from '../modules/messaging/application/sqs-client';
 import { GetQueueAttributesCommand } from '@aws-sdk/client-sqs';
+import { BatchSender } from '../modules/messaging/application/batch-sender';
+import { OutboxPublisher, verifyEventsQueue } from '../modules/messaging/application/outbox-publisher';
+import { OutboxClaimRepository } from '../modules/messaging/infrastructure/outbox-claim.repository';
 import { MessageFailuresRepository } from '../modules/messaging/infrastructure/message-failures.repository';
 import { InboxRepository } from '../modules/messaging/infrastructure/inbox.repository';
 import { OutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
@@ -41,13 +44,21 @@ export interface CreatedApp {
   app: INestApplication;
   services: Services;
   start(): void; // the background roles of the instance (the consumer today), after the objects exist and before traffic is expected
-  stoppers: Stopper[]; // in the order they stop: the consumer, the HTTP server, the database
+  stoppers: Stopper[]; // in the order they stop: the consumer, the publisher, the HTTP server, the database
   close(): Promise<void>; // all of them, in that order
 }
 
 export async function createApp(config: Config, overrides: { clock?: Clock; ids?: IdGenerator } = {}): Promise<CreatedApp> {
   configureLogger({ level: config.logLevel, instanceId: config.instanceId });
   const t = config.timings;
+  if (config.roles.has('publisher')) {
+    const check = createSqsClient(config, { health: true });
+    try {
+      await verifyEventsQueue(config, check); // a queue that is not FIFO, or the commands queue, stops the process here, before anything is built
+    } finally {
+      check.destroy();
+    }
+  }
   const metrics = new AppMetrics();
   let breaker!: CircuitBreaker; // made right after the database, which it probes; the database does not fail before its first use
   const db = await Database.create({
@@ -125,6 +136,23 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     services.consumer = new CommandConsumer({ config, sqs, useCase: services.processWager, breaker, faults, metrics, deadLetter: new DeadLetter(sqs, config.sqs.dlqUrl!), db, failures: new MessageFailuresRepository() });
   }
 
+  const publisherClients: { destroy(): void }[] = [];
+  if (config.roles.has('publisher')) {
+    const events = createSqsClient(config, { requestTimeoutMs: t.outboxRequestTimeoutMs, maxAttempts: 1 }); // one attempt: the outbox is the retry
+    const probe = createSqsClient(config, { health: true });
+    publisherClients.push(events, probe);
+    const eventsUrl = config.sqs.eventsQueueUrl!;
+    health.register('sqs:events', async () => {
+      try {
+        await probe.send(new GetQueueAttributesCommand({ QueueUrl: eventsUrl, AttributeNames: ['QueueArn'] }));
+        return 'up';
+      } catch {
+        return 'down';
+      }
+    });
+    services.publisher = new OutboxPublisher({ config, claims: new OutboxClaimRepository(db), sender: new BatchSender(events, eventsUrl), faults, metrics });
+  }
+
   const app = await NestFactory.create(AppModule.forServices(services), { logger: false });
   app.useGlobalFilters(new ProblemFilter());
   // latency by the pattern of the route that answered (`/wallets/:id`), never by the path that was asked: the paths are unbounded, a label is not
@@ -153,6 +181,17 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
           },
         ]
       : []),
+    ...(services.publisher
+      ? [
+          {
+            name: 'publisher',
+            async stop() {
+              await services.publisher!.stop();
+              for (const client of publisherClients) client.destroy();
+            },
+          },
+        ]
+      : []),
     {
       name: 'http',
       async stop() {
@@ -173,6 +212,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     services,
     start() {
       services.consumer?.start();
+      services.publisher?.start();
     },
     stoppers,
     async close() {

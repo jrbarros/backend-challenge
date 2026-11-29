@@ -29,6 +29,13 @@ export class AppMetrics {
   readonly outboxLag = this.databaseGauge('outbox_lag_seconds', 'Age of the oldest event not yet published (database-wide: take the maximum across instances)');
   readonly outboxPending = this.databaseGauge('outbox_pending_total', 'Events written and not yet published (database-wide: take the maximum across instances)');
   readonly outboxPublished = this.counter('outbox_published_total', 'Events this instance published');
+  readonly outboxFailed = this.counter('outbox_failed_total', 'Events that can never be published as they are (too large, refused by the queue as the sender\'s fault)');
+  readonly outboxBatchSend = new Histogram({
+    name: 'outbox_batch_send_seconds',
+    help: 'Time of one SendMessageBatch call of the publisher',
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
+    registers: [this.registry],
+  });
   readonly breakerOpen = this.gauge('circuit_breaker_open', '1 while the circuit breaker of the database is open');
   readonly reconciliationMismatches = this.counter('reconciliation_mismatch_total', 'Reconciliations that found a wallet that does not add up');
   readonly consumerMessages = this.counter('consumer_messages_total', 'Messages of the commands queue by how they ended here', ['outcome']);
