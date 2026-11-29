@@ -5,6 +5,17 @@
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 import type { Reader } from '../../database/database';
 
+// How many events are pending, and how old the oldest is. The oldest is the pending event with the lowest seq (the order they were written
+// in), read as one row through the index by seq: the minimum of created_at over everything pending read every pending row, 70 to 300 ms against
+// a backlog of 200 000 events, on every scrape of every instance. (`attempts >= 0`, always true, is what lets that index be used: record 0011.)
+export const OUTBOX_GAUGES_SQL = `
+select (select count(*) from outbox_messages where published_at is null and failed_at is null)::int as pending,
+       coalesce((select extract(epoch from now() - o.created_at)
+                   from outbox_messages o
+                  where o.published_at is null and o.failed_at is null and o.attempts >= 0
+                  order by o.seq
+                  limit 1), 0)::float8 as lag`;
+
 export class AppMetrics {
   readonly registry = new Registry();
   private readonly counter = (name: string, help: string, labelNames: string[] = []) => new Counter({ name, help, labelNames, registers: [this.registry] });
@@ -71,9 +82,7 @@ export class AppMetrics {
   private async queryOutbox(): Promise<void> {
     if (!this.reader) return;
     try {
-      const [row] = await this.reader.query<{ pending: number; lag: number }>(
-        `select count(*)::int as pending, coalesce(extract(epoch from now() - min(created_at)), 0)::float8 as lag from outbox_messages where published_at is null and failed_at is null`,
-      );
+      const [row] = await this.reader.query<{ pending: number; lag: number }>(OUTBOX_GAUGES_SQL);
       this.outboxPending.set(row!.pending);
       this.outboxLag.set(row!.lag);
     } catch {
