@@ -21,8 +21,8 @@ export async function runOpenLoop(o: {
   let failure: unknown;
   for (let i = 0; i < total; i++) {
     const intendedAt = start + i * interval;
-    const wait = intendedAt - now();
-    if (wait > 0) await sleep(wait); // behind schedule: no sleep, it goes out at once
+    // a sleep may wake up a little early: sleep again for what is left. Behind schedule there is nothing to wait for, and it goes out at once.
+    for (let wait = intendedAt - now(); wait > 0; wait = intendedAt - now()) await sleep(wait);
     maxScheduleLagMs = Math.max(maxScheduleLagMs, now() - intendedAt);
     o.send(intendedAt).catch((error) => {
       if (!failed) [failed, failure] = [true, error];

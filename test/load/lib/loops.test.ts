@@ -56,6 +56,17 @@ test('open loop behind by more than a slot sleeps only for the slots it can stil
   expect(lateBy.at(-1)).toBeLessThan(result.maxScheduleLagMs); // the worst moment was not the last
 });
 
+test('open loop never launches before the instant it planned, even when a sleep wakes up early', async () => {
+  const clock = { t: 1_000 };
+  const now = () => clock.t;
+  const sleep = async (ms: number) => { clock.t += ms / 2; }; // wakes up after half of what it was asked
+  const early: number[] = [];
+  const result = await runOpenLoop({ ratePerSec: 10, durationMs: 1_000, send: async (at) => void early.push(at - now()), now, sleep });
+  expect(result.sent).toBe(10);
+  expect(Math.max(...early)).toBeLessThanOrEqual(0); // every launch at or after its instant
+  expect(result.maxScheduleLagMs).toBeGreaterThanOrEqual(0);
+});
+
 test('open loop sends nothing when the duration holds no slot, and a fraction of a slot is not one', async () => {
   const { now, sleep } = virtualClock();
   const send = () => Promise.resolve();
