@@ -1,4 +1,4 @@
-// The worker of the transactions that wait for their reference (DESIGN 6.6). The wake-up makes a row due the moment its reference finishes; this
+// The worker of the transactions that wait for their reference (DESIGN 6.6, ADR 0009). The wake-up makes a row due the moment its reference finishes; this
 // is what looks at the rows that are due, and it is scheduled: it runs in every instance with the `worker` role, with nothing to call it.
 // A pass claims a few due rows with a short lease (one statement, no transaction left open), and then gives each row to the use case, which
 // decides it in a transaction of its own under the lock of the wallet. The rows of one wallet go one at a time; wallets go side by side.
