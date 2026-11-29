@@ -3,6 +3,8 @@
 import type { Config } from '../config/config';
 import type { Database } from '../database/database';
 import type { CreateWallet } from '../modules/wallet/application/create-wallet';
+import type { WalletQueries } from '../modules/wallet/application/wallet-queries';
+import type { TransactionQueries } from '../modules/wagering/application/transaction-queries';
 import type { ProcessWagerTransaction } from '../modules/wagering/application/process-wager-transaction';
 import type { HealthRegistry } from '../modules/observability/health.registry';
 import type { AppMetrics } from '../modules/observability/metrics';
@@ -16,4 +18,6 @@ export interface Services {
   health: HealthRegistry;
   processWager: ProcessWagerTransaction;
   createWallet: CreateWallet;
+  walletQueries: WalletQueries;
+  transactionQueries: TransactionQueries;
 }

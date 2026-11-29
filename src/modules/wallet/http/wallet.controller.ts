@@ -1,9 +1,12 @@
-import { Body, Controller, Inject, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { SERVICES, type Services } from '../../../bootstrap/services';
+import { decodeCursor, encodeCursor } from '../../../shared/cursor';
+import { AppError } from '../../../shared/errors';
 import { runWithCorrelation } from '../../../shared/logger';
+import type { LedgerItem, WalletView } from '../application/wallet-queries';
 import type { CreatedWallet } from '../application/create-wallet';
-import { parseCreateWallet } from './wallet.schemas';
+import { parseCreateWallet, parseCursorParam, parseLimit, parseUuidParam } from './wallet.schemas';
 
 @Controller('wallets')
 export class WalletController {
@@ -15,5 +18,22 @@ export class WalletController {
     const command = parseCreateWallet(body);
     const correlationId = res.locals.correlationId as string;
     return runWithCorrelation(correlationId, () => this.s.createWallet.execute(command, { correlationId }));
+  }
+
+  @Get(':id')
+  async get(@Param('id') id: string): Promise<WalletView> {
+    const wallet = await this.s.walletQueries.wallet(parseUuidParam(id));
+    if (!wallet) throw new AppError('WALLET_NOT_FOUND', { status: 404 }); // the same code as on a submission, which is a 422 there
+    return wallet;
+  }
+
+  // Newest first, `limit` entries from `cursor`; `nextCursor` is there when there is more.
+  @Get(':id/ledger')
+  async ledger(@Param('id') id: string, @Query('cursor') cursor: unknown, @Query('limit') limit: unknown): Promise<{ items: LedgerItem[]; nextCursor?: string }> {
+    const walletId = parseUuidParam(id);
+    const rawCursor = parseCursorParam(cursor);
+    const page = await this.s.walletQueries.ledger(walletId, { limit: parseLimit(limit), beforeVersion: rawCursor === undefined ? undefined : decodeCursor(rawCursor, walletId) });
+    if (!page) throw new AppError('WALLET_NOT_FOUND', { status: 404 });
+    return { items: page.items, ...(page.nextBeforeVersion === undefined ? {} : { nextCursor: encodeCursor(walletId, page.nextBeforeVersion) }) };
   }
 }

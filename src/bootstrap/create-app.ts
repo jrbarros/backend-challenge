@@ -11,6 +11,8 @@ import { HealthRegistry } from '../modules/observability/health.registry';
 import { AppMetrics } from '../modules/observability/metrics';
 import { OutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
 import { CreateWallet } from '../modules/wallet/application/create-wallet';
+import { WalletQueries } from '../modules/wallet/application/wallet-queries';
+import { TransactionQueries } from '../modules/wagering/application/transaction-queries';
 import { LedgerRepository } from '../modules/wallet/infrastructure/ledger.repository';
 import { WalletRepository } from '../modules/wallet/infrastructure/wallet.repository';
 import { ProcessWagerTransaction } from '../modules/wagering/application/process-wager-transaction';
@@ -57,6 +59,8 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     db,
     metrics,
     health,
+    walletQueries: new WalletQueries(db),
+    transactionQueries: new TransactionQueries(db),
     createWallet: new CreateWallet(db, repos.wallets, repos.ledger, repos.transactions, repos.outbox, clock, ids),
     processWager: new ProcessWagerTransaction({
       db,

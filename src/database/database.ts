@@ -117,6 +117,15 @@ export class Database implements Reader {
     return this.read<T>(sql, params);
   }
 
+  // The read side through the ORM: an entity manager of its own for the call, and the database's errors seen as DbError like everywhere else.
+  async reading<T>(fn: (em: EntityManager) => Promise<T>): Promise<T> {
+    try {
+      return await fn(this.orm.em.fork());
+    } catch (error) {
+      throw isDatabaseError(error) ? toDbError(error) : error;
+    }
+  }
+
   // An entity manager of its own, for the read side.
   em(): EntityManager {
     return this.orm.em.fork();
