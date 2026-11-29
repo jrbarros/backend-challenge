@@ -1,0 +1,23 @@
+# 0008. The outbox is published by leases, never by a transaction held open around a send
+
+**Status:** accepted
+
+## Context
+
+Every event is written in the financial transaction that caused it, so it exists exactly when the effect does. Getting it to the queue is another matter: the publisher must send it at least once, in the order of its wallet the first time, with several publishers running, with a publisher that can die at any instruction, and with SQS slow or gone. Reading the pending rows with `SELECT ... FOR UPDATE SKIP LOCKED` in a transaction and keeping that transaction open during the send ties the service to the queue: with SQS slow, each publisher holds a connection and its rows for as long as the send lasts, the pool of the service is used up by publishers waiting for a network, and HTTP stops answering because of a queue. Marking an event published when it is absent from the answer of a batch makes a partial failure lose events silently.
+
+## Decision
+
+- **A claim is a lease, in one statement in autocommit.** It takes the events, stamps them with a fresh token and a deadline (`OUTBOX_LEASE_MS`), and returns; no transaction is open while they are sent. A publisher that dies is a lease that expires, and the next claim takes the same events and sends them again, with the same event ids: a duplicate that the consumer of the events removes by id (the deduplication of a FIFO queue within five minutes is an optimisation, not the guarantee).
+- **The unit of a claim is the contiguous pending prefix of each aggregate.** The heads are the lowest pending `seq` of each wallet that are due and not leased, locked with `SKIP LOCKED` so two publishers never share one; from each head the claim takes the pending events of that wallet in `seq` order, up to ten, and stops at the first that is not eligible. A head in backoff, or leased by someone, holds back its whole wallet: nothing is ever sent past an event that has to wait. `seq` is a database identity assigned under the wallet lock, so the order of publication is the order of commit, never `occurred_at`.
+- **One `SendMessageBatch` carries the events of one aggregate**, the group is the aggregate and the deduplication id is the event id; calls of different aggregates run in parallel, five at a time. The request has its own timeout (a quarter of the lease, to five seconds) and the boot checks that the lease covers the worst case of a claim, twice over, or refuses to start with the numbers in the message.
+- **`Successful` is the only proof of delivery.** A failed entry, an entry the answer does not mention and every event of a call that threw are retried; the mark of a published event needs no token (a late mark by a slow owner is still true), and the reschedule and the failure need the token of the lease (an old owner must not touch rows another publisher holds).
+- **No cap on attempts.** A confirmed event is never discarded because SQS was unwell for a long time. `failed_at` is only for what can never be sent as it is: a body above 262144 bytes (found locally, before any call) and an entry that SQS reports as the sender's fault with a code that is not throttling. A failed event stops holding back its wallet, is counted and is logged by its id.
+- Retention deletes published and failed events older than 72 hours, inbox rows and failure counts older than 7 days, in batches of 1000 with `SKIP LOCKED`; an unpublished event is never selected, and a trigger of the schema would refuse it anyway.
+- The events queue must be FIFO and must not be the commands queue (checked by ARN as well as by URL); a queue that cannot be reached at the start is not an error of the configuration.
+
+## Consequences
+
+SQS can hang for as long as it likes and the service keeps accepting and committing: the outbox grows, readiness says `down`, and when the queue is back everything leaves. A crash between the send and the mark costs one duplicate. Under a partial failure of a batch (some entries accepted, some not) the order of what is sent in the next claim is best effort; consumers sort by `walletVersion` and remove duplicates by `eventId`, which is written down as a limitation. The experiment on how the emulator reports a partial batch was not made: the emulator is not SQS, so its answer would prove nothing about AWS.
+
+Rejected: `FOR UPDATE SKIP LOCKED` inside a transaction that stays open during the send (the pool is the price of a slow queue), batches that take only the head of each wallet (kept as the fallback if a real broker ever shows disorder with prefixes), ordering by `occurred_at` (a clock is not a commit order), and treating an absent entry as published.

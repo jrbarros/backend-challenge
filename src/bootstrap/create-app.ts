@@ -16,6 +16,8 @@ import { createSqsClient } from '../modules/messaging/application/sqs-client';
 import { GetQueueAttributesCommand } from '@aws-sdk/client-sqs';
 import { BatchSender } from '../modules/messaging/application/batch-sender';
 import { OutboxPublisher, verifyEventsQueue } from '../modules/messaging/application/outbox-publisher';
+import { RetentionJob } from '../modules/messaging/application/retention-job';
+import { RetentionRepository } from '../modules/messaging/infrastructure/retention.repository';
 import { OutboxClaimRepository } from '../modules/messaging/infrastructure/outbox-claim.repository';
 import { MessageFailuresRepository } from '../modules/messaging/infrastructure/message-failures.repository';
 import { InboxRepository } from '../modules/messaging/infrastructure/inbox.repository';
@@ -137,6 +139,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
   }
 
   const publisherClients: { destroy(): void }[] = [];
+  let retention: RetentionJob | undefined;
   if (config.roles.has('publisher')) {
     const events = createSqsClient(config, { requestTimeoutMs: t.outboxRequestTimeoutMs, maxAttempts: 1 }); // one attempt: the outbox is the retry
     const probe = createSqsClient(config, { health: true });
@@ -151,6 +154,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
       }
     });
     services.publisher = new OutboxPublisher({ config, claims: new OutboxClaimRepository(db), sender: new BatchSender(events, eventsUrl), faults, metrics });
+    retention = new RetentionJob(config, new RetentionRepository(db)); // ages out what the publisher and the consumer left behind
   }
 
   const app = await NestFactory.create(AppModule.forServices(services), { logger: false });
@@ -186,6 +190,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
           {
             name: 'publisher',
             async stop() {
+              await retention?.stop();
               await services.publisher!.stop();
               for (const client of publisherClients) client.destroy();
             },
@@ -213,6 +218,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     start() {
       services.consumer?.start();
       services.publisher?.start();
+      retention?.start();
     },
     stoppers,
     async close() {
