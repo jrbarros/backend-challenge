@@ -43,10 +43,14 @@ async function freePorts(n: number): Promise<number[]> {
   return ports;
 }
 
+export async function assertEntryExists(entry: string): Promise<void> {
+  if (!(await Bun.file(entry).exists())) throw new Error(`cannot spawn the app: ${entry} not found`);
+}
+
 export async function startCluster(opts: ClusterOptions): Promise<Cluster> {
   const { n, entry, bootTimeoutMs = 30_000, stopGraceMs = 5_000 } = opts;
   if (opts.ports && opts.ports.length !== n) throw new Error(`ports must have one entry per instance (got ${opts.ports.length} for ${n})`);
-  if (!(await Bun.file(entry).exists())) throw new Error(`cannot spawn the app: ${entry} not found`);
+  await assertEntryExists(entry);
   const ports = opts.ports ?? (await freePorts(n));
 
   const passed = Object.fromEntries(PASS_THROUGH.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!]));

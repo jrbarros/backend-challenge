@@ -1,0 +1,112 @@
+// What every spec of this folder runs on: the infrastructure, a database cloned from the migrations template, a queue set and a cluster of
+// real app processes wired to them (the env contract of TEST-DESIGN section 3). It starts on first use, so a spec that is skipped for a
+// missing capability costs nothing and needs no app.
+import { afterAll } from 'bun:test';
+import { ApiClient, type WalletView } from '../support/api-client';
+import { money, type SubmitBody, uuid, wagerBody } from '../support/builders';
+import { assertEntryExists, type Cluster, startCluster } from '../support/cluster';
+import { TEST_ADMIN_URL, TEST_SQS_PORT, waitForInfra } from '../support/compose-wait';
+import { registerWallet } from '../support/invariants';
+import type { SqlClient } from '../support/sql';
+import { createQueues, type QueueSet } from '../support/sqs-harness';
+import { createSuiteDatabase, type MigrationRunner, type SuiteDatabase } from '../support/suite-database';
+
+// What the app plans must provide; these three constants are the only place that knows.
+export const APP_ENTRY = 'src/main.ts';
+export const MIGRATIONS_DIR = 'src/database/migrations'; // its files name the template
+export const MIGRATE_SCRIPT = 'src/database/migrate.ts'; // `bun <script> up`, with DATABASE_URL in the env
+
+// Short waits, so a spec does not sit through production timings; a spec that needs others passes env.
+export const FAST_TIMINGS = { OUTBOX_POLL_MS: '100', PENDING_POLL_MS: '200', SQS_LONG_POLL_S: '1', SQS_VISIBILITY_TIMEOUT_S: '5' };
+
+// The template is built by the app's own migrator.
+// shortcut: the template hash covers the migration files only, so a fix in the migrator alone keeps a stale template until infra:down.
+export function appMigrator(script = MIGRATE_SCRIPT, extraEnv: Record<string, string> = {}): MigrationRunner {
+  return async (databaseUrl) => {
+    const proc = Bun.spawn([process.execPath, script, 'up'], {
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'test', ...extraEnv, DATABASE_URL: databaseUrl },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code !== 0) throw new Error(`migrations failed (${script} up exited ${code}):\n${out}${err}`);
+  };
+}
+
+export interface SuiteOptions {
+  instances?: number;
+  env?: Record<string, string>;
+  rolesPerInstance?: string[][];
+  entry?: string;
+  migrationsDir?: string;
+  migrate?: MigrationRunner;
+}
+export interface Suite {
+  apis: ApiClient[];
+  sql: SqlClient;
+  db: SuiteDatabase;
+  queues: QueueSet;
+  cluster: Cluster;
+  stop(): Promise<void>;
+}
+
+let currentSql: SqlClient | undefined; // the suite openWallet registers its wallets on
+
+export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
+  const entry = o.entry ?? APP_ENTRY;
+  await assertEntryExists(entry); // before anything is created
+  await waitForInfra();
+  const undo: (() => Promise<unknown>)[] = [];
+  const unwind = async (swallow: boolean) => {
+    currentSql = undefined;
+    for (const step of undo.splice(0).reverse()) await (swallow ? step().catch(() => undefined) : step());
+  };
+  try {
+    const migrationsDir = o.migrationsDir ?? MIGRATIONS_DIR;
+    const db = await createSuiteDatabase({ adminUrl: TEST_ADMIN_URL, migrationsDir, runMigrations: o.migrate ?? appMigrator() });
+    undo.push(() => db.drop());
+    const queues = await createQueues(`s-${uuid().slice(-12)}`);
+    const env = {
+      DATABASE_URL: db.url,
+      AWS_ENDPOINT_URL: `http://127.0.0.1:${TEST_SQS_PORT}`,
+      AWS_REGION: 'us-east-1',
+      AWS_ACCESS_KEY_ID: 'test',
+      AWS_SECRET_ACCESS_KEY: 'test',
+      SQS_COMMAND_QUEUE_URL: queues.commands,
+      SQS_DLQ_URL: queues.dlq,
+      SQS_EVENTS_QUEUE_URL: queues.events,
+      FAULT_INJECTION: '',
+      ...FAST_TIMINGS,
+      ...o.env,
+    };
+    const cluster = await startCluster({ n: o.instances ?? 3, entry, env, rolesPerInstance: o.rolesPerInstance });
+    undo.push(() => cluster.stopAll());
+    currentSql = db.sql;
+    return { apis: cluster.instances.map((i) => new ApiClient(i.baseUrl)), sql: db.sql, db, queues, cluster, stop: () => unwind(false) };
+  } catch (error) {
+    await unwind(true);
+    throw error;
+  }
+}
+
+// One suite per spec file, started by the first spec that runs and stopped at the end of the file.
+export function useSuite(options: SuiteOptions = {}): () => Promise<Suite> {
+  let booting: Promise<Suite> | undefined;
+  afterAll(async () => {
+    const suite = await booting?.catch(() => undefined);
+    await suite?.stop();
+  });
+  return () => (booting ??= bootSuite(options));
+}
+
+// Creates the wallet through the API and registers it: the preload checks its invariants when the spec ends.
+export async function openWallet(api: Pick<ApiClient, 'createWallet'>, balance: string): Promise<WalletView> {
+  if (!currentSql) throw new Error('openWallet needs a running suite: call it from a spec, after await suite()');
+  const wallet = await api.createWallet({ playerId: uuid(), initialBalance: money(balance) });
+  registerWallet(currentSql, wallet.id);
+  return wallet;
+}
+
+export const bet = (w: WalletView, amount: string, externalId: string): SubmitBody => wagerBody({ wallet: w, kind: 'BET', amount, externalId });
+export const refundOf = (b: SubmitBody): SubmitBody => ({ ...b, kind: 'REFUND', externalTransactionId: `${b.externalTransactionId}-refund`, referenceExternalTransactionId: b.externalTransactionId });
+export const rollbackOf = (b: SubmitBody): SubmitBody => ({ ...b, kind: 'ROLLBACK', externalTransactionId: `${b.externalTransactionId}-rollback`, referenceExternalTransactionId: b.externalTransactionId });

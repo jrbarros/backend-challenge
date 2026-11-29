@@ -1,0 +1,173 @@
+import { ListQueuesCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { bet, bootSuite, FAST_TIMINGS, openWallet, refundOf, rollbackOf, appMigrator } from '../concurrency/_setup';
+import { wagerBody } from '../support/builders';
+import { TEST_ADMIN_URL, TEST_SQS_PORT, waitForPg } from '../support/compose-wait';
+import { FIXTURE_MIGRATIONS } from '../support/fixtures/ledger-seed';
+import { assertRegisteredWalletsConsistent } from '../support/invariants';
+import { queueDepth } from '../support/sqs-harness';
+import { connectSql } from '../support/sql';
+import { sqlFilesRunner, templateName } from '../support/suite-database';
+
+const ECHO = new URL('../support/fixtures/echo-app.ts', import.meta.url).pathname;
+const MIGRATE_PROBE = new URL('../support/fixtures/migrate-probe.ts', import.meta.url).pathname;
+const testDatabases = async () => {
+  const admin = connectSql(TEST_ADMIN_URL);
+  try {
+    return (await admin.query<{ datname: string }>("select datname from pg_database where datname like 'wagering\\_test\\_%' order by 1")).map((r) => r.datname);
+  } finally {
+    await admin.close();
+  }
+};
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test('bootSuite starts a database, a queue set and three app processes wired to them, and stop() takes it all away', async () => {
+  await waitForPg();
+  const suite = await bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), env: { PROBE: 'yes', OUTBOX_POLL_MS: '5' } });
+  let stopped = false;
+  try {
+    expect(suite.apis).toHaveLength(3);
+    expect(suite.cluster.instances).toHaveLength(3);
+    suite.cluster.assertDistinctProcesses();
+    for (const [i, api] of suite.apis.entries()) expect(await api.health('live')).toMatchObject({ status: 200, body: { instanceId: `instance-${i + 1}` } });
+
+    // the database is the suite's own, migrated
+    expect(await suite.sql.query('select current_database() as name')).toEqual([{ name: suite.db.name }]);
+    await suite.sql.query('select * from wallets');
+    // the queues exist and are empty
+    for (const url of [suite.queues.commands, suite.queues.dlq, suite.queues.events]) expect(await queueDepth(url)).toEqual({ visible: 0, inFlight: 0, delayed: 0 });
+
+    // the app gets the contract of TEST-DESIGN section 3
+    const env = (await (await fetch(`${suite.cluster.instances[0]!.baseUrl}/env`)).json()) as Record<string, string>;
+    expect(env).toMatchObject({
+      NODE_ENV: 'test',
+      DATABASE_URL: suite.db.url,
+      AWS_ENDPOINT_URL: 'http://127.0.0.1:14566',
+      AWS_REGION: 'us-east-1',
+      AWS_ACCESS_KEY_ID: 'test',
+      AWS_SECRET_ACCESS_KEY: 'test',
+      SQS_COMMAND_QUEUE_URL: suite.queues.commands,
+      SQS_DLQ_URL: suite.queues.dlq,
+      SQS_EVENTS_QUEUE_URL: suite.queues.events,
+      FAULT_INJECTION: '',
+      PROBE: 'yes',
+      ...FAST_TIMINGS,
+      OUTBOX_POLL_MS: '5', // the caller's env wins over the short waits
+    });
+
+    const pids = suite.cluster.instances.map((i) => i.pid);
+    await suite.stop();
+    stopped = true;
+    expect(pids.some(alive)).toBe(false);
+    expect(await testDatabases()).not.toContain(suite.db.name);
+    await suite.stop(); // idempotent
+  } finally {
+    if (!stopped) await suite.stop();
+  }
+});
+
+test('bootSuite runs the instances and the options the caller asked for', async () => {
+  const suite = await bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), instances: 2, rolesPerInstance: [['http'], ['consumer']] });
+  try {
+    expect(suite.apis).toHaveLength(2);
+    const roles = await Promise.all(suite.cluster.instances.map(async (i) => ((await (await fetch(`${i.baseUrl}/env`)).json()) as Record<string, string>).APP_ROLES));
+    expect(roles).toEqual(['http', 'consumer']);
+  } finally {
+    await suite.stop();
+  }
+});
+
+const sqs = new SQSClient({ region: 'us-east-1', endpoint: `http://127.0.0.1:${TEST_SQS_PORT}`, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
+const suiteQueues = async () => (await sqs.send(new ListQueuesCommand({ QueueNamePrefix: 's-', MaxResults: 1000 }))).QueueUrls?.length ?? 0;
+
+test('bootSuite refuses a missing app before it creates anything', async () => {
+  await waitForPg();
+  const [databases, queues] = [await testDatabases(), await suiteQueues()];
+  await expect(bootSuite({ entry: 'src/nope.ts', migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS) })).rejects.toThrow(/cannot spawn the app: src\/nope\.ts not found/);
+  expect(await testDatabases()).toEqual(databases);
+  expect(await suiteQueues()).toBe(queues); // not even a queue set
+});
+
+test('bootSuite takes back what it created when the cluster does not come up', async () => {
+  await waitForPg();
+  const before = await testDatabases();
+  await expect(
+    bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), env: { ECHO_MODE: 'crash' } }),
+  ).rejects.toThrow(/exited \(code 3/);
+  expect(await testDatabases()).toEqual(before);
+});
+
+test('appMigrator runs the app migrator on the database it is given, as NODE_ENV=test, and shows its output when it fails', async () => {
+  await waitForPg();
+  // bytes nobody used before, so the template is built now, by this migrator, and not taken from an earlier run
+  const dir = mkdtempSync(join(tmpdir(), 'wagering-migrations-'));
+  writeFileSync(join(dir, '001-marker.sql'), `-- ${crypto.randomUUID()}\nselect 1;`);
+  const suite = await bootSuite({ entry: ECHO, migrationsDir: dir, migrate: appMigrator(MIGRATE_PROBE), instances: 1 });
+  try {
+    expect(await suite.sql.query('select node_env from migrated')).toEqual([{ node_env: 'test' }]);
+  } finally {
+    await suite.stop();
+    const admin = connectSql(TEST_ADMIN_URL);
+    await admin.query(`drop database if exists ${templateName(dir)} with (force)`);
+    await admin.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const failing = appMigrator(MIGRATE_PROBE, { PROBE_FAIL: '1' });
+  await expect(failing(TEST_ADMIN_URL)).rejects.toThrow(/migrations failed \(.*migrate-probe\.ts up exited 1\):\s*migration failed on purpose/s);
+});
+
+test('the short waits the specs run with are the ones the app plans were told about', () => {
+  expect(FAST_TIMINGS).toEqual({ OUTBOX_POLL_MS: '100', PENDING_POLL_MS: '200', SQS_LONG_POLL_S: '1', SQS_VISIBILITY_TIMEOUT_S: '5' });
+});
+
+const probe = new URL('../support/fixtures/use-suite-probe.fixture.ts', import.meta.url).pathname;
+test('useSuite boots once, on first use, and stops everything at the end of the file', async () => {
+  await waitForPg();
+  const child = Bun.spawnSync([process.execPath, 'test', '--timeout', '30000', probe], { cwd: `${import.meta.dir}/../..`, stdout: 'pipe', stderr: 'pipe' });
+  const out = `${child.stdout.toString()}${child.stderr.toString()}`;
+  expect(child.exitCode).toBe(0);
+  const seen = JSON.parse(/^PROBE (.*)$/m.exec(out)![1]!) as { db: string; pids: number[] };
+  expect(seen.pids).toHaveLength(2);
+  expect(seen.pids.some(alive)).toBe(false);
+  expect(await testDatabases()).not.toContain(seen.db);
+});
+
+test('bet, refundOf and rollbackOf build the bodies the specs send', () => {
+  const wallet = { id: 'w-1', playerId: 'p-1', balance: { amount: '1000.00', currency: 'BRL' }, version: 1 };
+  const b = bet(wallet, '80.00', 'tx-a');
+  expect(b).toEqual(wagerBody({ wallet, kind: 'BET', amount: '80.00', externalId: 'tx-a' }));
+  for (const [make, kind, suffix] of [[refundOf, 'REFUND', 'refund'], [rollbackOf, 'ROLLBACK', 'rollback']] as const) {
+    expect(make(b)).toEqual({ ...b, kind, externalTransactionId: `tx-a-${suffix}`, referenceExternalTransactionId: 'tx-a' });
+  }
+});
+
+test('openWallet creates the wallet through the API and registers it for the invariant check', async () => {
+  const suite = await bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), instances: 1 });
+  try {
+    const seen: unknown[] = [];
+    const api = {
+      createWallet: async (b: { playerId: string; initialBalance: { amount: string; currency: string } }) => {
+        seen.push(b);
+        return { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', playerId: b.playerId, balance: b.initialBalance, version: 1 };
+      },
+    };
+    const wallet = await openWallet(api, '1000.00');
+    expect(seen).toEqual([{ playerId: wallet.playerId, initialBalance: { amount: '1000.00', currency: 'BRL' } }]);
+    expect(wallet.playerId).toMatch(/^[0-9a-f-]{36}$/);
+    // registered against the suite's database: the fake wallet is not there, so the check says so (and empties the registry)
+    await expect(assertRegisteredWalletsConsistent()).rejects.toThrow(/wallet-exists: wallet ffffffff-ffff-4fff-8fff-ffffffffffff/);
+  } finally {
+    await suite.stop();
+  }
+  await expect(openWallet({ createWallet: async () => { throw new Error('unreachable'); } }, '1.00')).rejects.toThrow(/needs a running suite/);
+});
