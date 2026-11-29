@@ -1,5 +1,5 @@
 // The SQS side of the tests: isolated FIFO queue sets on the LocalStack of the compose stack, and readers for the events the app publishes.
-import { CreateQueueCommand, DeleteMessageBatchCommand, GetQueueAttributesCommand, ReceiveMessageCommand, SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { CreateQueueCommand, DeleteMessageBatchCommand, DeleteQueueCommand, GetQueueAttributesCommand, ReceiveMessageCommand, SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { uuid, type WagerMessage } from './builders';
 import { TEST_SQS_PORT } from './compose-wait';
 import { pollUntil } from './poll';
@@ -38,6 +38,12 @@ export async function createQueues(prefix: string): Promise<QueueSet> {
   });
   const commands = await create('commands', { RedrivePolicy: JSON.stringify({ deadLetterTargetArn: dlqArn, maxReceiveCount: 50 }) });
   return { commands, dlq, events };
+}
+
+// The emulator keeps every queue and every message in memory, and nothing reads the events of a load run: what the suites left behind over a day
+// of runs (eight gigabytes) made the emulator slow enough to turn a measurement upside down. A suite takes its queues with it.
+export async function deleteQueues(q: QueueSet): Promise<void> {
+  for (const url of [q.commands, q.events, q.dlq]) await sqs.send(new DeleteQueueCommand({ QueueUrl: url })); // the dlq last: the commands queue names it
 }
 
 // Group id = walletId, as the provider's ordering needs; a random dedup id unless given, so one body can be sent many times.

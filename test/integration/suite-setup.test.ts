@@ -34,6 +34,12 @@ const alive = (pid: number) => {
   }
 };
 
+const sqs = new SQSClient({ region: 'us-east-1', endpoint: `http://127.0.0.1:${TEST_SQS_PORT}`, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
+const suiteQueues = async () => (await sqs.send(new ListQueuesCommand({ QueueNamePrefix: 's-', MaxResults: 1000 }))).QueueUrls?.length ?? 0;
+// the queues of one suite that the emulator still has: its three queues share a prefix of their own
+const queuesOf = async (suite: { queues: { commands: string } }) =>
+  (await sqs.send(new ListQueuesCommand({ QueueNamePrefix: suite.queues.commands.split('/').pop()!.replace(/-commands\.fifo$/, '') }))).QueueUrls ?? [];
+
 test('bootSuite starts a database, a queue set and three app processes wired to them, and stop() takes it all away', async () => {
   await waitForPg();
   const suite = await bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), env: { PROBE: 'yes', OUTBOX_POLL_MS: '5' } });
@@ -43,6 +49,7 @@ test('bootSuite starts a database, a queue set and three app processes wired to 
     expect(suite.entry).toBe(ECHO);
     expect(suite.env).toMatchObject({ DATABASE_URL: suite.db.url, SQS_COMMAND_QUEUE_URL: suite.queues.commands, PROBE: 'yes', OUTBOX_POLL_MS: '5' }); // what a spec needs to start another instance
     expect(suite.cluster.instances).toHaveLength(3);
+    expect(await queuesOf(suite)).toHaveLength(3); // the listing sees them while the suite runs
     suite.cluster.assertDistinctProcesses();
     for (const [i, api] of suite.apis.entries()) expect(await api.health('live')).toMatchObject({ status: 200, body: { instanceId: `instance-${i + 1}` } });
 
@@ -75,6 +82,7 @@ test('bootSuite starts a database, a queue set and three app processes wired to 
     stopped = true;
     expect(pids.some(alive)).toBe(false);
     expect(await testDatabases()).not.toContain(suite.db.name);
+    expect(await queuesOf(suite)).toEqual([]); // the emulator keeps every queue and message in memory: what a suite leaves behind slows the next one
     await suite.stop(); // idempotent
   } finally {
     if (!stopped) await suite.stop();
@@ -92,8 +100,6 @@ test('bootSuite runs the instances and the options the caller asked for', async 
   }
 });
 
-const sqs = new SQSClient({ region: 'us-east-1', endpoint: `http://127.0.0.1:${TEST_SQS_PORT}`, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
-const suiteQueues = async () => (await sqs.send(new ListQueuesCommand({ QueueNamePrefix: 's-', MaxResults: 1000 }))).QueueUrls?.length ?? 0;
 
 test('bootSuite refuses a missing app before it creates anything', async () => {
   await waitForPg();
@@ -105,11 +111,12 @@ test('bootSuite refuses a missing app before it creates anything', async () => {
 
 test('bootSuite takes back what it created when the cluster does not come up', async () => {
   await waitForPg();
-  const before = await testDatabases();
+  const [before, queues] = [await testDatabases(), await suiteQueues()];
   await expect(
     bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), env: { ECHO_MODE: 'crash' } }),
   ).rejects.toThrow(/exited \(code 3/);
   expect(await testDatabases()).toEqual(before);
+  expect(await suiteQueues()).toBe(queues);
 });
 
 test('appMigrator runs the app migrator on the database it is given, as NODE_ENV=test, and shows its output when it fails', async () => {

@@ -9,7 +9,7 @@ import { assertEntryExists, type Cluster, startCluster } from '../support/cluste
 import { TEST_ADMIN_URL, TEST_PG_PORT, TEST_SQS_PORT, waitForInfra } from '../support/compose-wait';
 import { registerWallet } from '../support/invariants';
 import type { SqlClient } from '../support/sql';
-import { createQueues, type QueueSet } from '../support/sqs-harness';
+import { createQueues, deleteQueues, type QueueSet } from '../support/sqs-harness';
 import { createSuiteDatabase, type MigrationRunner, type SuiteDatabase } from '../support/suite-database';
 import { startTcpProxy, type TcpProxy } from '../support/tcp-proxy';
 import { startTcpProxyProcess } from '../support/tcp-proxy-process';
@@ -77,6 +77,7 @@ export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
     const db = await createSuiteDatabase({ adminUrl: TEST_ADMIN_URL, migrationsDir, runMigrations: o.migrate ?? appMigrator() });
     undo.push(() => db.drop());
     const queues = await createQueues(`s-${uuid().slice(-12)}`);
+    undo.unshift(() => deleteQueues(queues)); // the last thing undone: if the emulator refuses, the processes and the database are already gone
     // The spec's own handles (db, queues) stay direct; what the app is given goes through the proxies, when there are any.
     let proxies: Suite['proxies'];
     if (o.proxies) {
