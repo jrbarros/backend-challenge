@@ -1,0 +1,72 @@
+# The system as it runs: Postgres, LocalStack (SQS) with its queues, the migrations as a one-shot, and the service, which scales.
+#   cp .env.example .env
+#   docker compose up -d --build --scale app=3 --wait
+# The test stack (docker-compose.test.yml) is another project with other ports: the two can be up at the same time.
+name: wagering
+services:
+  postgres:
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (copy .env.example to .env)}
+      POSTGRES_DB: wagering
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d wagering -h 127.0.0.1"]
+      interval: 1s
+      retries: 60
+
+  localstack:
+    image: localstack/localstack:4.14.0@sha256:3ebc37595918b8accb852f8048fef2aff047d465167edd655528065b07bc364a
+    environment:
+      SERVICES: sqs
+      LOCALSTACK_HOST: localstack:4566 # the name the service knows it by, inside the network
+      SQS_ENDPOINT_STRATEGY: path
+    volumes: ["./docker/localstack/init-queues.sh:/etc/localstack/init/ready.d/init-queues.sh:ro"]
+    ports: ["${LOCALSTACK_PORT:-4566}:4566"]
+    healthcheck: # ready means the init script has run: the queues exist
+      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": *true'"]
+      interval: 2s
+      retries: 60
+
+  # The migrations, as the owner of the database, once, before any replica starts. It also gives the runtime role its password.
+  # It runs the image that the `app` service builds, and builds nothing itself: two services that build one tag end with two images, the tag on
+  # the last of them, and the next `up` recreates whoever was started from the other.
+  migrate:
+    image: wagering:local
+    pull_policy: never
+    command: ["bun", "src/database/migrate.ts", "up"]
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/wagering
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD (copy .env.example to .env)}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  # One replica has every role (http, consumer, publisher, worker); INSTANCE_ID is left unset, so each replica is known by its host name.
+  app:
+    image: wagering:local
+    build: .
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgres://wagering_app:${APP_DB_PASSWORD}@postgres:5432/wagering
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_COMMAND_QUEUE_URL: http://localstack:4566/000000000000/wager-transactions.fifo
+      SQS_DLQ_URL: http://localstack:4566/000000000000/wager-transactions-dlq.fifo
+      SQS_EVENTS_QUEUE_URL: http://localstack:4566/000000000000/wager-events.fifo
+    ports: ["${APP_PORTS:-8080-8099}:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      localstack: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/health/ready').catch(() => undefined); process.exit(r?.ok ? 0 : 1)"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pgdata:

@@ -1,0 +1,14 @@
+.git
+.superpowers
+node_modules
+test
+docs
+docker
+scripts
+load-results
+**/*.test.ts
+*.log
+.env*
+docker-compose*.yml
+Dockerfile
+README.md
