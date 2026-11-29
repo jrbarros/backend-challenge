@@ -3,6 +3,7 @@
 import type { Config } from '../config/config';
 import type { Database } from '../database/database';
 import type { CreateWallet } from '../modules/wallet/application/create-wallet';
+import type { ReconcileWallet } from '../modules/wallet/application/reconcile-wallet';
 import type { WalletQueries } from '../modules/wallet/application/wallet-queries';
 import type { TransactionQueries } from '../modules/wagering/application/transaction-queries';
 import type { ProcessWagerTransaction } from '../modules/wagering/application/process-wager-transaction';
@@ -19,5 +20,6 @@ export interface Services {
   processWager: ProcessWagerTransaction;
   createWallet: CreateWallet;
   walletQueries: WalletQueries;
+  reconcile: ReconcileWallet;
   transactionQueries: TransactionQueries;
 }

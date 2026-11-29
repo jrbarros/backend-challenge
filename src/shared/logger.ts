@@ -15,6 +15,7 @@ export interface LogFields {
   errorCode?: string;
   durationMs?: number;
   attempt?: number;
+  rules?: string[]; // the names of the rules a check found broken (reconciliation): names, never values
 }
 
 const scope = new AsyncLocalStorage<{ correlationId: string }>();

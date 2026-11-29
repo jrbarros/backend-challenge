@@ -11,6 +11,7 @@ import { HealthRegistry } from '../modules/observability/health.registry';
 import { AppMetrics } from '../modules/observability/metrics';
 import { OutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
 import { CreateWallet } from '../modules/wallet/application/create-wallet';
+import { ReconcileWallet } from '../modules/wallet/application/reconcile-wallet';
 import { WalletQueries } from '../modules/wallet/application/wallet-queries';
 import { TransactionQueries } from '../modules/wagering/application/transaction-queries';
 import { LedgerRepository } from '../modules/wallet/infrastructure/ledger.repository';
@@ -60,6 +61,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     metrics,
     health,
     walletQueries: new WalletQueries(db),
+    reconcile: new ReconcileWallet(db, metrics),
     transactionQueries: new TransactionQueries(db),
     createWallet: new CreateWallet(db, repos.wallets, repos.ledger, repos.transactions, repos.outbox, clock, ids),
     processWager: new ProcessWagerTransaction({
