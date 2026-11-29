@@ -7,6 +7,7 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { arch, cpus, release, type as osType } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { changesTheRun, runCommand } from '../test/load/lib/env-capture';
+import { keepAwake } from '../test/load/lib/keep-awake';
 
 const PROJECT = 'wagering-load';
 const FILE = 'docker-compose.load.yml';
@@ -30,6 +31,7 @@ const one = async (cmd: string[]) => (await runCommand(cmd))?.trim() ?? '';
 
 async function main(): Promise<number> {
   const cfg = parse(process.argv.slice(2));
+  keepAwake(); // twenty minutes with nobody at the machine: a laptop on battery sleeps in the middle of that
   const outDir = resolve(ROOT, 'load-results', 'containers');
   mkdirSync(outDir, { recursive: true });
   const env = {

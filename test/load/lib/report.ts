@@ -8,6 +8,7 @@ import type { reconcileRun } from './reconcile';
 import type { runOutboxLag } from './scenarios/outbox-lag';
 import type { runSqsPath } from './scenarios/sqs-path';
 import type { Settled } from './settle';
+import { STALL_LIMIT_MS } from './stall-watch';
 
 export interface PhaseReport extends PhaseResult {
   params: string; // the load in words: "8 usuários", "300 req/s"
@@ -33,6 +34,7 @@ export interface LoadResult {
   infra: InfraReport;
   reconciliation: Awaited<ReturnType<typeof reconcileRun>>;
   settled: Settled; // the requests with no definitive answer, and what asking again found
+  stalledMs: number; // the longest time the run itself was stopped (stall-watch.ts)
   ok: boolean;
 }
 
@@ -165,6 +167,7 @@ function infra(i: InfraReport): string {
 
 function verdict(r: LoadResult): string {
   const reasons: string[] = [];
+  if (r.stalledMs >= STALL_LIMIT_MS) reasons.push(`a execução ficou parada por ${Math.round(r.stalledMs / 1000)} s (a máquina dormiu, ou o processo foi suspenso)`);
   if (!r.reconciliation.ok) reasons.push(`a reconciliação encontrou ${divergences(r.reconciliation.divergences.length)}`);
   for (const p of [...r.phases, ...[r.infra.sqsOutage?.phase, r.infra.pgPause?.phase].filter((x) => x !== undefined)]) if (p.errorRate > 0) reasons.push(`a fase "${p.name}" teve ${p.byKind.error} ${p.byKind.error === 1 ? 'erro' : 'erros'} em ${p.requests} requisições (${causes(p.errors)})`);
   return r.ok && reasons.length === 0 ? 'execução **VÁLIDA**.' : `execução **INVÁLIDA**: ${reasons.join('; ') || 'o resultado foi marcado como inválido'}. Não use os números.`;

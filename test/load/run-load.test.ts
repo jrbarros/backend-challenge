@@ -83,6 +83,9 @@ test('a run is valid when the reconciliation is and no phase had an error', () =
   expect(isValidRun({ ok: true }, [])).toBe(true);
   expect(isValidRun({ ok: false }, [{ errorRate: 0 }])).toBe(false);
   expect(isValidRun({ ok: true }, [{ errorRate: 0 }, { errorRate: 0.0001 }])).toBe(false);
+  // a run that was stopped in the middle (the machine slept) measured nothing, whatever its phases say; a late timer is not that
+  expect(isValidRun({ ok: true }, [{ errorRate: 0 }], 9_999)).toBe(true);
+  expect(isValidRun({ ok: true }, [{ errorRate: 0 }], 10_000)).toBe(false);
 });
 
 // A closed loop can go faster than the system keeps up with, for a while: the events are left for later and the outbox falls behind. A rate

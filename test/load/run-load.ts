@@ -24,7 +24,9 @@ import { runOutboxLag } from './lib/scenarios/outbox-lag';
 import { runPgPause } from './lib/scenarios/pg-pause';
 import { runSqsOutage } from './lib/scenarios/sqs-outage';
 import { runSqsPath } from './lib/scenarios/sqs-path';
+import { keepAwake } from './lib/keep-awake';
 import { settleUnknown, type Unsettled } from './lib/settle';
+import { STALL_LIMIT_MS, watchForStalls } from './lib/stall-watch';
 import { type MetricSeries, MetricsScraper } from './lib/scrape';
 import { startStubServer } from './stub-server';
 
@@ -215,7 +217,8 @@ export const phaseReport = (result: PhaseResult, name: string, load: Load, timin
   server,
 });
 // A run is valid when the database is what the client was told and no phase had an error: a 503 and a 422 are answers, not errors.
-export const isValidRun = (reconciliation: { ok: boolean }, phases: { errorRate: number }[]): boolean => reconciliation.ok && phases.every((p) => p.errorRate === 0);
+export const isValidRun = (reconciliation: { ok: boolean }, phases: { errorRate: number }[], stalledMs = 0): boolean =>
+  reconciliation.ok && phases.every((p) => p.errorRate === 0) && stalledMs < STALL_LIMIT_MS;
 // The open phases are a share of what the closed ones showed the system keeps up with: the best throughput among the closed phases in which
 // the outbox was never more than a few seconds behind. A closed loop goes faster than that for a while, by leaving the events for later, and
 // a rate taken from there is one the system does not sustain: an open loop at 80% of it queues without end. When no phase kept up, the best
@@ -237,6 +240,7 @@ const jsonPathFor = (cfg: LoadConfig, startedAt: string) => join(cfg.resultsDir,
 export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
   if (cfg.stub === (cfg.baseUrls !== undefined)) throw new Error('give the stub (stub: true) or the app (baseUrls and databaseUrl), one of the two');
   const startedAt = new Date().toISOString();
+  const stalls = watchForStalls(); // a run that was stopped in the middle (the machine slept) is not a run
   const target = await openTarget(cfg);
   try {
     const apis = target.baseUrls.map((url) => new ApiClient(url));
@@ -308,6 +312,7 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
     const host: Record<string, string> = process.env.LOAD_HOST ? { hospedeiro: process.env.LOAD_HOST } : {};
     const env = await captureEnvironment({ sql: target.sql, instances: apis.length, extra: { perfil: cfg.profile, alvo: target.kind, ...host }, known: knownFromEnv(process.env) });
     const everyPhase = [...phases, ...(infra.sqsOutage ? [infra.sqsOutage.phase] : []), ...(infra.pgPause ? [infra.pgPause.phase] : [])];
+    const stalledMs = stalls.stop();
     const result: LoadResult = {
       startedAt,
       profile: cfg.profile,
@@ -326,7 +331,8 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
       infra,
       reconciliation,
       settled,
-      ok: isValidRun(reconciliation, everyPhase),
+      stalledMs,
+      ok: isValidRun(reconciliation, everyPhase, stalledMs),
     };
     mkdirSync(dirname(cfg.outPath), { recursive: true });
     writeFileSync(cfg.outPath, renderReport(result));
@@ -334,6 +340,7 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
     writeFileSync(jsonPathFor(cfg, startedAt), JSON.stringify(result, null, 2));
     return result;
   } finally {
+    stalls.stop(); // a run that failed leaves no timer behind
     await target.close();
   }
 }
@@ -346,6 +353,7 @@ async function main(argv: string[]): Promise<number> {
     console.error(`run-load: ${(error as Error).message}\n${USAGE}`);
     return 2;
   }
+  keepAwake(); // a laptop that sleeps in the middle of a run is a run of nothing
   let suite: Suite | undefined;
   try {
     if (!cfg.stub && !cfg.baseUrls) {

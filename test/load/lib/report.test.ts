@@ -43,6 +43,7 @@ const result = (over: Partial<LoadResult> = {}): LoadResult => ({
   infra: {},
   reconciliation: { ok: true, wallets: 200, divergences: [] },
   settled: { asked: 0, alreadyApplied: 0, appliedNow: 0, rejected: 0, unresolved: 0 },
+  stalledMs: 12,
   ok: true,
   ...over,
 });
@@ -249,6 +250,10 @@ test('the verdict follows the data and the flag: either one saying invalid makes
   // one error is "1 erro"; the causes come with the most frequent first
   expect(infraErrors).toContain('a fase "L-7 queda do SQS" teve 1 erro em 24680 requisições (1 × HTTP 500); a fase "L-8 PG pausado" teve 4936 erros em 24680 requisições (4000 × sem resposta: TimeoutError, 936 × HTTP 500 INTERNAL_ERROR)');
   expect(renderReport(result())).toContain('execução **VÁLIDA**.');
+  // a run that was stopped in the middle says so, with for how long; the few milliseconds a timer is late are not a reason
+  const slept = renderReport(result({ ok: false, stalledMs: 945_300 }));
+  expect(slept).toContain('execução **INVÁLIDA**: a execução ficou parada por 945 s (a máquina dormiu, ou o processo foi suspenso)');
+  expect(renderReport(result({ ok: false, stalledMs: 9_000 }))).toContain('o resultado foi marcado como inválido');
 });
 
 test('the infrastructure numbers are in the sentence that names them, and a drain that did not happen says so', () => {

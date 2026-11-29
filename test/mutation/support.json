@@ -902,7 +902,7 @@
   {"id": "rl-error-exit", "file": "test/load/run-load.ts", "old": "console.error(`run-load: ${(error as Error).message}`);\n    return 2;", "new": "console.error(`run-load: ${(error as Error).message}`);\n    return 1;", "tests": ["test/load/run-load.test.ts"]},
   {"id": "rl-corrupt-never", "file": "test/load/run-load.ts", "old": "cfg.stubCorrupt ? 25 : undefined", "new": "cfg.stubCorrupt ? 1_000_000 : undefined", "tests": ["test/load/run-load.smoke.test.ts"]},
   {"id": "rl-exit-code", "file": "test/load/run-load.ts", "old": "return result.ok ? 0 : 1;", "new": "return 0;", "tests": ["test/load/run-load.smoke.test.ts"]},
-  {"id": "rl-ok-flag", "file": "test/load/run-load.ts", "old": "ok: isValidRun(reconciliation, everyPhase),", "new": "ok: true,", "tests": ["test/load/run-load.smoke.test.ts"]},
+  {"id": "rl-ok-flag", "file": "test/load/run-load.ts", "old": "ok: isValidRun(reconciliation, everyPhase, stalledMs),", "new": "ok: true,", "tests": ["test/load/run-load.smoke.test.ts"]},
   {"id": "rl-env-profile", "file": "test/load/run-load.ts", "old": "extra: { perfil: cfg.profile, alvo: target.kind, ...host }", "new": "extra: { perfil: 'full', alvo: target.kind, ...host }", "tests": ["test/load/run-load.smoke.test.ts"]},
   {"id": "rl-env-target", "file": "test/load/run-load.ts", "old": "alvo: target.kind, ...host }", "new": "alvo: 'app', ...host }", "tests": ["test/load/run-load.smoke.test.ts"]},
   {"id": "rl-instances", "file": "test/load/run-load.ts", "old": "instances: apis.length,", "new": "instances: 3,", "tests": ["test/load/run-load.smoke.test.ts"]},
