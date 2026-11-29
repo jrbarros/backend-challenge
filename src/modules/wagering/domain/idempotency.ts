@@ -71,3 +71,8 @@ export function classifyIdempotency(
   // only the external id was found, under another key: the same transaction of the provider cannot be sent again under a new key
   return conflict('EXTERNAL_TRANSACTION_CONFLICT');
 }
+
+// The hash of the internal OPENING transaction of a wallet: it has no request, and its identity is the wallet.
+export function openingHash(walletId: string): string {
+  return `v1:${sha256(canonical({ opening: walletId }))}`;
+}

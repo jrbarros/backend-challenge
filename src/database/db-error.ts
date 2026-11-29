@@ -46,3 +46,7 @@ export function toDbError(e: unknown): DbError {
   const kind: DbFailure = sqlstate ? classifySqlState(sqlstate) : network || isDatabaseError(e) ? 'TRANSIENT_INFRA' : 'UNKNOWN';
   return new DbError(kind, messageOf(e), sqlstate, (e as { constraint?: string })?.constraint, e);
 }
+
+// A rule of the schema or of our own checks (an update that touched another number of rows than one) that the service finds broken: what
+// persists a FAILED row and answers 500, never a retry.
+export const invariantViolation = (message: string): DbError => new DbError('INVARIANT', message, undefined, undefined, undefined);

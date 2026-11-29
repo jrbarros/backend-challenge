@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { type BusinessFields, businessHash, classifyIdempotency, envelopeHash, type StoredIdentity } from './idempotency';
+import { type BusinessFields, businessHash, classifyIdempotency, envelopeHash, openingHash, type StoredIdentity } from './idempotency';
 
 // The request of the README (section 9), the one every golden value below was computed from by an independent implementation (sorted keys,
 // no spaces, SHA-256), before the code existed.
@@ -99,4 +99,10 @@ test('classification 5: only the external id found, under another key, is EXTERN
   const row = stored('t-1', { idempotencyKey: 'k-other' });
   expect(classifyIdempotency(asked(), undefined, row)).toEqual({ kind: 'CONFLICT', code: 'EXTERNAL_TRANSACTION_CONFLICT' });
   expect(classifyIdempotency(asked({ payloadHash: GOLDEN_WITH_REFERENCE }), undefined, row)).toEqual({ kind: 'CONFLICT', code: 'EXTERNAL_TRANSACTION_CONFLICT' });
+});
+
+test('the hash of an opening is v1: and the digest of its wallet, one per wallet', () => {
+  expect(openingHash('w-1')).toMatch(/^v1:[0-9a-f]{64}$/);
+  expect(openingHash('w-1')).toBe(openingHash('w-1'));
+  expect(openingHash('w-1')).not.toBe(openingHash('w-2'));
 });

@@ -14,6 +14,11 @@ export interface Tx {
   execute(sql: string, params?: unknown[]): Promise<number>; // the number of rows it touched
 }
 
+// What a read needs: a transaction has it, and so has the database (a statement on the pool), so a lookup can run in either.
+export interface Reader {
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+}
+
 export interface DatabaseOptions {
   databaseUrl: string;
   poolMax: number;
@@ -43,7 +48,7 @@ class KnexTx implements Tx {
   }
 }
 
-export class Database {
+export class Database implements Reader {
   private constructor(
     private readonly orm: Awaited<ReturnType<typeof createOrm>>,
     private readonly o: DatabaseOptions,
@@ -106,6 +111,10 @@ export class Database {
     } catch (error) {
       throw toDbError(error);
     }
+  }
+
+  query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+    return this.read<T>(sql, params);
   }
 
   // An entity manager of its own, for the read side.
