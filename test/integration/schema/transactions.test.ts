@@ -240,13 +240,19 @@ needs('schema')('guard: a transaction never goes back to PENDING, and a referenc
   await expectSqlError(touch(owner, waiting1.id, 'reference_transaction_id = $2', [other.id]), { code: '23001', constraint: 'wager_transactions_identity_immutable' });
 });
 
-needs('schema')('guard: transactions are never deleted or truncated, not even by cascade from the wallets', async () => {
+needs('schema')('guard: transactions are never deleted, and truncate is refused whether or not it cascades', async () => {
   const { owner } = await schema();
   const w = await insertWallet(owner);
   const t = await insertTransaction(owner, transactionRow(w.id));
   await expectSqlError(owner.query('delete from wager_transactions where id = $1', [t.id]), { code: '23001', constraint: 'wager_transactions_append_only' });
-  await expectSqlError(owner.query('truncate wager_transactions'), { code: '23001', constraint: 'wager_transactions_append_only' });
-  await expectSqlError(owner.query('truncate wallets cascade'), { code: '23001', constraint: 'wager_transactions_append_only' });
+  // referenced by the foreign key of the ledger, a plain TRUNCATE is refused by PostgreSQL itself before any trigger runs
+  await expectSqlError(owner.query('truncate wager_transactions'), { code: '0A000' });
+  // with CASCADE the triggers are what stops it: the one of the transactions or the one of the ledger, whichever is reached first
+  for (const statement of ['truncate wager_transactions cascade', 'truncate wallets cascade']) {
+    const error = await owner.query(statement).then(() => undefined, (e: { code?: string; constraint?: string }) => e);
+    expect(error?.code).toBe('23001');
+    expect(['wager_transactions_append_only', 'wallet_ledger_entries_append_only']).toContain(error?.constraint ?? '');
+  }
   expect(await owner.query('select id from wager_transactions where id = $1', [t.id])).toHaveLength(1);
 });
 

@@ -99,3 +99,47 @@ export const rolledBack = <T>(url: string, fn: (client: Client) => Promise<T>): 
       await client.query('rollback');
     }
   });
+
+// A pg Client seen as the SqlClient the helpers take, for work that has to happen inside one explicit transaction.
+export const asSql = (client: Client): SqlClient => ({ query: async (text, params) => (await client.query(text, params)).rows, close: async () => {} });
+
+export interface LedgerRow {
+  id: string;
+  walletId: string;
+  transactionId: string;
+  direction: string;
+  amount: string;
+  currency: string;
+  balanceBefore: string;
+  balanceAfter: string;
+  walletVersion: number;
+}
+// A valid DEBIT of 10.00 from 100.00 at version 2; the overrides say what the test is about.
+export const ledgerRow = (walletId: string, transactionId: string, o: Partial<LedgerRow> = {}): LedgerRow => ({
+  id: uuid(), walletId, transactionId, direction: 'DEBIT', amount: '10.00', currency: 'BRL', balanceBefore: '100.00', balanceAfter: '90.00', walletVersion: 2, ...o,
+});
+export const insertLedger = (sql: SqlClient, r: LedgerRow): Promise<unknown[]> =>
+  sql.query(
+    'insert into wallet_ledger_entries (id, wallet_id, transaction_id, direction, amount, currency, balance_before, balance_after, wallet_version) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+    [r.id, r.walletId, r.transactionId, r.direction, r.amount, r.currency, r.balanceBefore, r.balanceAfter, r.walletVersion],
+  );
+
+// A wallet opened with 100.00 that then took one BET of 10.00, written the way the service writes it and committed together: the OPENING
+// credit at version 1 and the DEBIT at version 2, the wallet at 90.00 and version 2. It satisfies every rule of the schema, the deferred
+// balance check included, so a test can start from it whatever migrations exist.
+export async function seedWalletWithBet(url: string): Promise<{ wallet: WalletRow; opening: TransactionRow; bet: TransactionRow; openingEntry: LedgerRow; betEntry: LedgerRow }> {
+  const wallet = walletRow({ balance: '90.00', version: 2 });
+  return withClient(url, async (client) => {
+    const sql = asSql(client);
+    await client.query('begin');
+    await sql.query('insert into wallets (id, player_id, currency, balance, version) values ($1, $2, $3, $4, $5)', [wallet.id, wallet.playerId, wallet.currency, wallet.balance, wallet.version]);
+    const opening = await insertTransaction(sql, transactionRow(wallet.id, { providerId: 'internal', externalTransactionId: `opening:${wallet.id}`, idempotencyKey: `opening:${wallet.id}`, playerId: wallet.playerId, kind: 'OPENING', amount: '100.00', roundId: 'opening', gameId: 'opening', ...processed(), resultBalanceAmount: '100.00' }));
+    const openingEntry = ledgerRow(wallet.id, opening.id, { direction: 'CREDIT', amount: '100.00', balanceBefore: '0.00', balanceAfter: '100.00', walletVersion: 1 });
+    await insertLedger(sql, openingEntry);
+    const bet = await insertTransaction(sql, transactionRow(wallet.id, { playerId: wallet.playerId, ...processed(), resultBalanceAmount: '90.00' }));
+    const betEntry = ledgerRow(wallet.id, bet.id);
+    await insertLedger(sql, betEntry);
+    await client.query('commit');
+    return { wallet, opening, bet, openingEntry, betEntry };
+  });
+}
