@@ -16,6 +16,10 @@ export interface MigrateOptions {
   direction: 'up' | 'down';
   steps?: number | 'all'; // default: all pending for up, one for down
   dir?: string;
+  // The password of the runtime role, from the deployment. It reaches the migrations as the session setting `app.wagering_app_password`, so
+  // no file of the repository holds a password. Statements that carry it show up in the server log when statements are logged: the usual
+  // caveat of setting a role password from SQL.
+  appRolePassword?: string;
   log?: (line: string) => void;
 }
 
@@ -78,6 +82,7 @@ export async function migrate(o: MigrateOptions): Promise<{ applied: string[]; r
   await client.connect();
   try {
     await client.query(LOCK); // held until the connection ends; a second runner waits here and then finds nothing to do
+    if (o.appRolePassword) await client.query("select set_config('app.wagering_app_password', $1, false)", [o.appRolePassword]);
     await client.query('create table if not exists schema_migrations (version text primary key, name text not null, applied_at timestamptz not null default now())');
     const done = new Set((await client.query<{ version: string }>('select version from schema_migrations')).rows.map((r) => r.version));
     for (const version of done) {

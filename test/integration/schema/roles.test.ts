@@ -4,7 +4,11 @@ import { expect } from 'bun:test';
 import { appUrl } from '../../support/app-role';
 import { needs } from '../../support/caps';
 import { uuid } from '../../support/builders';
-import { expectSqlError, useSchemaDb } from './_db';
+import { readFileSync } from 'node:fs';
+import { migrate } from '../../../src/database/migrator';
+import { APP_ROLE_PASSWORD } from '../../support/app-role';
+import { connectSql } from '../../support/sql';
+import { emptyDatabase, expectSqlError, useSchemaDb } from './_db';
 import { asSql, claimTransaction, insertInbox, insertLedger, insertOutbox, ledgerRow, seedWalletWithBet, transactionRow, withClient } from './_rows';
 
 const schema = useSchemaDb();
@@ -104,4 +108,29 @@ needs('schema')('as the app: the publisher and the retention can do their work, 
   await expectSqlError(app.query('delete from outbox_messages where id = $1', [pending.id]), { code: '23001', constraint: 'outbox_messages_unpublished_not_deletable' });
   await app.query(`insert into message_failures (consumer_name, message_id, failures) values ('wager-commands', $1, 1)`, [`msg-${uuid()}`]);
   await app.query(`delete from message_failures where message_id like 'msg-%'`);
+});
+
+needs('schema')('the migration has no password in it: the role takes the one the migrator is given, and a run without one leaves the role alone', async () => {
+  const source = readFileSync(`${import.meta.dir}/../../../src/database/migrations/0005_roles_and_grants.up.sql`, 'utf8');
+  expect(source.replace(/--.*$/gm, '')).not.toMatch(/password\s+'/i); // no literal password, whatever the comments say
+
+  const { owner } = await schema();
+  const verifier = async () => (await owner.query<{ v: string }>(`select rolpassword as v from pg_authid where rolname = 'wagering_app'`))[0]!.v;
+  const before = await verifier();
+  const [quiet, given] = [await emptyDatabase(), await emptyDatabase()];
+  try {
+    await migrate({ databaseUrl: quiet.url, direction: 'up' });
+    expect(await verifier()).toBe(before); // no password given: nothing was set
+    await migrate({ databaseUrl: given.url, direction: 'up', appRolePassword: APP_ROLE_PASSWORD });
+    expect(await verifier()).not.toBe(before); // a new SCRAM verifier (new salt) for the same password
+    const app = connectSql(appUrl(given.url));
+    try {
+      expect(await app.query('select 1 as one')).toEqual([{ one: 1 }]); // and the role still logs in with it
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await quiet.drop();
+    await given.drop();
+  }
 });

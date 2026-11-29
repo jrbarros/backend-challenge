@@ -1,13 +1,23 @@
 -- The runtime role. The migrator (the owner) creates and changes the schema; the service connects as `wagering_app`, which owns nothing, can
 -- do no DDL and no TRUNCATE, and on the ledger has only SELECT and INSERT: the immutability of the ledger holds against the application too.
 --
--- The password below is the development default. A deployment must `ALTER ROLE wagering_app PASSWORD '...'` (the role is cluster-wide, so
--- several databases migrating at once can race to create it: both outcomes of the race are swallowed).
+-- There is no password in this file. The migrator takes it from the deployment (APP_DB_PASSWORD) and hands it over as the session setting
+-- `app.wagering_app_password`; without one the role is created with no password and cannot log in by password until an operator sets one.
+-- The role is cluster-wide, so several databases migrating at once can race to create it: both outcomes of the race are swallowed.
 do $$
+declare
+  pw text := nullif(current_setting('app.wagering_app_password', true), '');
 begin
-  create role wagering_app login password 'wagering_app' nosuperuser nocreatedb nocreaterole noinherit;
-exception
-  when duplicate_object or unique_violation then null;
+  begin
+    create role wagering_app login nosuperuser nocreatedb nocreaterole noinherit;
+  exception
+    when duplicate_object or unique_violation then null;
+  end;
+  if pw is not null then
+    execute format('alter role wagering_app password %L', pw);
+  else
+    raise notice 'wagering_app: no password was given to this run (APP_DB_PASSWORD); set one with ALTER ROLE before the service connects';
+  end if;
 end
 $$;
 

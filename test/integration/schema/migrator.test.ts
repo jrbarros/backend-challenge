@@ -119,6 +119,18 @@ needs('schema')('a pending migration older than one already applied is an error,
   expect(await exists(db, 't1')).toBe(false);
 });
 
+// What a migration may rely on: the password of the runtime role arrives as a session setting, so it is never in a file that is committed.
+const readsPassword = pair('0001', 'probe', "create table seen as select current_setting('app.wagering_app_password', true) as pw;", 'drop table seen;');
+const seenPassword = async (db: TestDatabase) => (await db.sql.query<{ pw: string | null }>('select pw from seen'))[0]!.pw;
+
+needs('schema')('the runner hands the password of the runtime role to the migrations as a session setting, and only when it has one', async () => {
+  const [a, b] = [await database(), await database()];
+  await migrate({ databaseUrl: a.url, direction: 'up', dir: migrations(readsPassword), appRolePassword: 'not-in-a-file' });
+  expect(await seenPassword(a)).toBe('not-in-a-file');
+  await migrate({ databaseUrl: b.url, direction: 'up', dir: migrations(readsPassword) });
+  expect(await seenPassword(b) ?? '').toBe('');
+});
+
 const runCli = async (args: string[], env: Record<string, string>) => {
   const proc = Bun.spawn([process.execPath, 'src/database/migrate.ts', ...args], {
     env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', NODE_ENV: 'test', ...env },
@@ -139,6 +151,10 @@ needs('schema')('the command line applies and reverts, and fails with a message 
   expect([nothing.code, nothing.out]).toEqual([0, 'nothing to apply\n']);
   const down = await runCli(['down', 'all', '--dir', dir], { DATABASE_URL: db.url });
   expect([down.code, down.out]).toEqual([0, 'reverted 0002_t2\nreverted 0001_t1\n']);
+
+  const withSecret = await runCli(['up', '--dir', migrations(readsPassword)], { DATABASE_URL: db.url, APP_DB_PASSWORD: 'from-the-environment' });
+  expect(withSecret.code).toBe(0);
+  expect(await seenPassword(db)).toBe('from-the-environment'); // the command line reads APP_DB_PASSWORD and passes it on
 
   const unreachable = await runCli(['up', '--dir', dir], { DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:1/nothing' });
   expect(unreachable.code).toBe(1);

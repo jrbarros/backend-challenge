@@ -3,6 +3,7 @@
 // missing capability costs nothing and needs no app.
 import { afterAll } from 'bun:test';
 import { ApiClient, type WalletView } from '../support/api-client';
+import { APP_ROLE_PASSWORD } from '../support/app-role';
 import { money, type SubmitBody, uuid, wagerBody } from '../support/builders';
 import { assertEntryExists, type Cluster, startCluster } from '../support/cluster';
 import { TEST_ADMIN_URL, TEST_PG_PORT, TEST_SQS_PORT, waitForInfra } from '../support/compose-wait';
@@ -25,7 +26,7 @@ export const FAST_TIMINGS = { OUTBOX_POLL_MS: '100', PENDING_POLL_MS: '200', SQS
 export function appMigrator(script = MIGRATE_SCRIPT, extraEnv: Record<string, string> = {}): MigrationRunner {
   return async (databaseUrl) => {
     const proc = Bun.spawn([process.execPath, script, 'up'], {
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'test', ...extraEnv, DATABASE_URL: databaseUrl },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'test', APP_DB_PASSWORD: APP_ROLE_PASSWORD, ...extraEnv, DATABASE_URL: databaseUrl },
       stdout: 'pipe',
       stderr: 'pipe',
     });

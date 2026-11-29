@@ -1,5 +1,6 @@
 // Command line of the runner: `bun src/database/migrate.ts up` or `down [n|all]`, with the owner's DATABASE_URL in the environment.
-// `--dir <path>` points it at another directory of migrations (the tests do). Exit 0 on success, 1 on any failure with the reason on stderr.
+// `--dir <path>` points it at another directory of migrations (the tests do). APP_DB_PASSWORD, when set, is the password of the runtime role.
+// Exit 0 on success, 1 on any failure with the reason on stderr.
 import { migrate } from './migrator';
 
 const fail = (message: string): never => {
@@ -18,7 +19,7 @@ const steps = stepsArg === undefined ? undefined : stepsArg === 'all' ? 'all' : 
 if (typeof steps === 'number' && !(Number.isInteger(steps) && steps > 0)) fail(`"${stepsArg}" is not a number of steps`);
 
 try {
-  const done = await migrate({ databaseUrl: databaseUrl!, direction: direction as 'up' | 'down', steps, dir, log: console.log });
+  const done = await migrate({ databaseUrl: databaseUrl!, direction: direction as 'up' | 'down', steps, dir, appRolePassword: process.env.APP_DB_PASSWORD, log: console.log });
   if (!done.applied.length && !done.reverted.length) console.log('nothing to apply');
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

@@ -360,7 +360,7 @@
   {"id": "setup-rollback-kind", "file": "test/concurrency/_setup.ts", "old": "kind: 'ROLLBACK',", "new": "kind: 'REFUND',", "tests": ["test/integration/suite-setup.test.ts"]},
   {"id": "setup-rollback-suffix", "file": "test/concurrency/_setup.ts", "old": "-rollback`", "new": "-rolledback`", "tests": ["test/integration/suite-setup.test.ts"]},
   {"id": "setup-rollback-reference", "file": "test/concurrency/_setup.ts", "old": "-rollback`, referenceExternalTransactionId: b.externalTransactionId", "new": "-rollback`, referenceExternalTransactionId: b.walletId", "tests": ["test/integration/suite-setup.test.ts"]},
-  {"id": "setup-migrator-node-env", "file": "test/concurrency/_setup.ts", "old": "NODE_ENV: 'test', ...extraEnv", "new": "NODE_ENV: 'production', ...extraEnv", "tests": ["test/integration/suite-setup.test.ts"]},
+  {"id": "setup-migrator-node-env", "file": "test/concurrency/_setup.ts", "old": "NODE_ENV: 'test', APP_DB_PASSWORD: APP_ROLE_PASSWORD, ...extraEnv", "new": "NODE_ENV: 'production', APP_DB_PASSWORD: APP_ROLE_PASSWORD, ...extraEnv", "tests": ["test/integration/suite-setup.test.ts"]},
   {"id": "setup-migrator-url", "file": "test/concurrency/_setup.ts", "old": "DATABASE_URL: databaseUrl }", "new": "DATABASE_URL: TEST_ADMIN_URL }", "tests": ["test/integration/suite-setup.test.ts"]},
   {"id": "setup-migrator-command", "file": "test/concurrency/_setup.ts", "old": "[process.execPath, script, 'up']", "new": "[process.execPath, script, 'down']", "tests": ["test/integration/suite-setup.test.ts"]},
   {"id": "setup-migrator-ignores-failure", "file": "test/concurrency/_setup.ts", "old": "if (code !== 0) throw new Error(", "new": "if (false) throw new Error(", "tests": ["test/integration/suite-setup.test.ts"]},

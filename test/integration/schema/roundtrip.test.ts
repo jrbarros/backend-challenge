@@ -1,6 +1,7 @@
 // The migrations go both ways (I-1.1) and refuse to throw away financial data on the way back (I-1.11).
 import { afterAll, beforeAll, expect } from 'bun:test';
 import { migrate } from '../../../src/database/migrator';
+import { APP_ROLE_PASSWORD } from '../../support/app-role';
 import { catalogFingerprint } from '../../support/catalog-fingerprint';
 import { needs } from '../../support/caps';
 import { waitForPg } from '../../support/compose-wait';
@@ -17,7 +18,7 @@ const database = async () => {
   databases.push(db);
   return db;
 };
-const up = (db: TestDatabase, steps?: number) => migrate({ databaseUrl: db.url, direction: 'up', steps });
+const up = (db: TestDatabase, steps?: number) => migrate({ databaseUrl: db.url, direction: 'up', steps, appRolePassword: APP_ROLE_PASSWORD });
 const down = (db: TestDatabase, steps?: number | 'all') => migrate({ databaseUrl: db.url, direction: 'down', steps });
 const applied = async (db: TestDatabase) => (await db.sql.query<{ version: string }>('select version from schema_migrations order by version')).map((r) => r.version);
 
