@@ -18,11 +18,15 @@ export interface ClaimedEvent {
 // however deep the backlog of that aggregate is (the first version sorted every pending event of the aggregates it picked: the load run found a
 // claim that grew with the backlog). It is cut at the first event that is not eligible (not due, or leased), so a later event never goes before
 // an earlier one that has to wait. The lot is cut to `maxTotal` by seq, which keeps a prefix of every aggregate.
+// Which index each step reads is fixed by how its condition is written, and must not be left to the statistics (when they were taken with
+// nothing pending the planner holds every index of the pending events to be free, and a claim against a backlog took a second and a half):
+// `attempts >= 0`, always true, is what lets the walk in seq order use the index by seq, and no other step says it; the lookups by aggregate
+// can then only use the index by aggregate; and the rows to lease are found by id, their state checked in a form no partial index answers to.
 export const CLAIM_SQL = `
 with heads as (
   select o.id, o.aggregate_id
     from outbox_messages o
-   where o.published_at is null and o.failed_at is null
+   where o.published_at is null and o.failed_at is null and o.attempts >= 0
      and o.next_attempt_at <= now()
      and (o.locked_until is null or o.locked_until <= now())
      and o.seq = (select min(p.seq) from outbox_messages p where p.aggregate_id = o.aggregate_id and p.published_at is null and p.failed_at is null)
@@ -45,8 +49,7 @@ with heads as (
 ), claimed as (
   update outbox_messages o
      set lease_token = ?::uuid, locked_until = now() + (? * interval '1 millisecond')
-    from chosen c
-   where o.id = c.id and o.published_at is null and o.failed_at is null
+   where o.id = any(array(select id from chosen)) and coalesce(o.published_at, o.failed_at) is null
   returning o.id, o.aggregate_id, o.seq, o.event_type, o.payload, o.attempts
 )
 select id, aggregate_id, seq::text as seq_text, event_type, payload, attempts from claimed order by aggregate_id, seq`; // (an alias named seq would be what ORDER BY sorts: as text)

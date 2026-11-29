@@ -174,20 +174,55 @@ needs('schema')('the claim never takes an event of a transaction that has not co
   expect(idsOf(await repo.claim(claimOf()))).toEqual([id]);
 });
 
+// The indexes a statement's plan reads, by name: what the two tests below hold the claim to.
+async function indexesOfClaim(owner: SqlClient): Promise<string[]> {
+  let at = 0;
+  const literals = ['100', '10', '100', `'${uuid()}'`, '30000'];
+  const [explained] = await owner.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(`explain (format json) ${CLAIM_SQL.replace(/\?/g, () => literals[at++]!)}`);
+  const names: string[] = [];
+  const walk = (node: PlanNode) => {
+    if (node['Node Type'] === 'Seq Scan') names.push(`seq scan of ${node['Relation Name']}`);
+    if (node['Index Name']) names.push(node['Index Name']);
+    for (const child of node.Plans ?? []) walk(child);
+  };
+  walk(explained!['QUERY PLAN'][0]!.Plan);
+  return names.sort();
+}
+interface PlanNode {
+  'Node Type': string;
+  'Relation Name'?: string;
+  'Index Name'?: string;
+  Plans?: PlanNode[];
+}
+// The walk in seq order that finds the heads, once; the head of each wallet and its next events through the index by wallet; the rows to mark by id.
+const PINNED = ['ix_outbox_pending', 'ix_outbox_pending', 'ix_outbox_pending_seq', 'outbox_messages_pkey'];
+
 // Found by the load run: a claim took longer the deeper the backlog was, because it sorted every pending event of the wallets it picked.
-needs('schema')('the claim reads of each wallet only what it may take: with 20 000 pending events of one wallet it takes ten of them, and its plan has no sequential scan of the outbox', async () => {
+needs('schema')('the claim reads of each wallet only what it may take: with 20 000 pending events of one wallet it takes ten of them, through the index by wallet', async () => {
   const { repo, owner } = await fresh();
   const hot = uuid();
   await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select gen_random_uuid(), $1, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 20000) g`, [hot]);
   await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select gen_random_uuid(), md5((g % 200)::text)::uuid, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 1000) g`);
   await owner.query('analyze outbox_messages');
-  let at = 0;
-  const literals = ['100', '10', '100', `'${uuid()}'`, '30000'];
-  const [explained] = await owner.query<{ 'QUERY PLAN': unknown }>(`explain (format json) ${CLAIM_SQL.replace(/\?/g, () => literals[at++]!)}`);
-  const plan = JSON.stringify(explained!['QUERY PLAN']);
-  expect(plan).toContain('ix_outbox_pending'); // each wallet is read through the index of its pending events
-  expect(plan).not.toContain('"Node Type":"Seq Scan"');
+  expect(await indexesOfClaim(owner)).toEqual(PINNED);
   const claimed = await repo.claim(claimOf());
   expect(claimed.filter((e) => e.aggregateId === hot)).toHaveLength(10);
   expect(claimed).toHaveLength(100);
 }, 60_000);
+
+// Found by the load run, and what made the outbox fall behind in it. While the publishers keep up, nothing is pending when the statistics are
+// taken, and the planner then holds the two indexes of the pending events (by seq, by wallet) to be equally free: it walked the one by seq for
+// the lookups by wallet, and a claim against a backlog took a second and a half instead of four milliseconds, exactly when it had to be fast.
+needs('schema')('the plan of a claim does not follow the statistics: taken when nothing was pending, they leave every lookup by wallet on the index by wallet', async () => {
+  const { repo, owner } = await fresh();
+  await owner.query('alter table outbox_messages set (autovacuum_enabled = false)'); // the statistics stay what this test makes them
+  try {
+    await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload, published_at) select gen_random_uuid(), md5((g % 500)::text)::uuid, 'WalletBalanceChanged', jsonb_build_object('n', g), now() from generate_series(1, 100000) g`);
+    await owner.query('analyze outbox_messages'); // a history of published events, and nothing pending
+    await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select gen_random_uuid(), md5((g % 500)::text)::uuid, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 20000) g`);
+    expect(await indexesOfClaim(owner)).toEqual(PINNED); // then a backlog the statistics know nothing about
+    expect(await repo.claim(claimOf())).toHaveLength(100);
+  } finally {
+    await owner.query('alter table outbox_messages reset (autovacuum_enabled)');
+  }
+}, 120_000);
