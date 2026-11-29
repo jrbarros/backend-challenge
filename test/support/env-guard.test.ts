@@ -97,3 +97,35 @@ test.each([
   expect(() => assertTestPostgresUrl('adminUrl', url)).toThrow(EnvGuardError);
   expect(() => assertTestPostgresUrl('adminUrl', url)).toThrow(/adminUrl/);
 });
+
+const proxied: Env = {
+  NODE_ENV: 'test',
+  DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:60001/wagering_test_ab12cd34',
+  AWS_ENDPOINT_URL: 'http://127.0.0.1:60002',
+  SQS_COMMAND_QUEUE_URL: 'http://127.0.0.1:60002/000000000000/commands.fifo',
+};
+
+test('guard accepts the ports of proxies in front of the stack, only when the caller names them', () => {
+  expect(() => assertTestEnvironment(proxied, { proxyPorts: [60001, 60002] })).not.toThrow();
+  expect(() => assertTestEnvironment(proxied)).toThrow(EnvGuardError);
+  expect(() => assertTestEnvironment(proxied, { proxyPorts: [60001] })).toThrow(EnvGuardError); // 60002 was not named
+  expect(() => assertTestEnvironment(okEnv, { proxyPorts: [60001] })).not.toThrow(); // the stack's own ports stay valid
+});
+
+test('a proxy port loosens nothing but the port', () => {
+  const opts = { proxyPorts: [60001] };
+  for (const url of [
+    'postgres://u:p@db.example.com:60001/wagering_test_x',
+    'postgres://u:p@127.0.0.1:60001/postgres',
+    'postgres://u:p@127.0.0.1:60001/wagering_test_x?port=5432',
+    'mysql://u:p@127.0.0.1:60001/wagering_test_x',
+  ]) {
+    expect(() => assertTestEnvironment({ NODE_ENV: 'test', DATABASE_URL: url }, opts)).toThrow(EnvGuardError);
+  }
+  expect(() => assertTestEnvironment({ NODE_ENV: 'test', AWS_ENDPOINT_URL: 'http://db.example.com:60001' }, opts)).toThrow(EnvGuardError);
+  expect(() => assertTestEnvironment({ ...proxied, NODE_ENV: 'production' }, { proxyPorts: [60001, 60002] })).toThrow(EnvGuardError);
+});
+
+test('the port message names every port that would have been accepted', () => {
+  expect(() => assertTestEnvironment({ NODE_ENV: 'test', DATABASE_URL: 'postgres://u:p@127.0.0.1:5432/wagering_test_x' }, { proxyPorts: [60001] })).toThrow(/55432 or 60001/);
+});
