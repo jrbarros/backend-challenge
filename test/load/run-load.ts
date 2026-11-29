@@ -11,8 +11,8 @@ import { openFixtureDatabase } from '../support/fixtures/ledger-seed';
 import { OutcomeLedger } from '../support/outcome-ledger';
 import { connectSql, type SqlClient } from '../support/sql';
 import type { QueueSet } from '../support/sqs-harness';
-import type { TcpProxy } from '../support/tcp-proxy';
-import { captureEnvironment } from './lib/env-capture';
+import { dockerApi, networkSwitch, pauseSwitch, type Switch } from './lib/docker-faults';
+import { captureEnvironment, knownFromEnv } from './lib/env-capture';
 import { newContext, runPhase, type PhaseResult, type Scenario } from './lib/phases';
 import { type InfraReport, type LoadResult, type PhaseReport, renderReport } from './lib/report';
 import { reconcileRun } from './lib/reconcile';
@@ -30,8 +30,8 @@ import { startStubServer } from './stub-server';
 
 export interface InfraTargets {
   queues: QueueSet;
-  sqsProxy: TcpProxy;
-  pgProxy: TcpProxy;
+  sqsProxy: Switch;
+  pgProxy: Switch;
 }
 export interface LoadConfig {
   profile: 'smoke' | 'full';
@@ -43,6 +43,8 @@ export interface LoadConfig {
   baseUrls?: string[]; // the app, when it is not the stub
   databaseUrl?: string;
   entry?: string; // the entry of the app when it is not at src/main.ts
+  queues?: QueueSet; // the queues of a system that was started elsewhere (with baseUrls and databaseUrl)
+  dockerFaults?: { postgres: string; queue: string; network: string }; // the containers L-7 and L-8 act on, and the network they share
   infra?: InfraTargets; // what L-5 to L-8 need; without it they are not run
   note?: string; // one more sentence for the method section of the report: what the caller knows about the system it started
 }
@@ -51,7 +53,7 @@ export interface LoadConfig {
 // sit through them. A load run measures the service as it ships: the same variables, empty, which the configuration reads as not set.
 export const SHIPPED_TIMINGS: Record<string, string> = Object.fromEntries(Object.keys(FAST_TIMINGS).map((name) => [name, '']));
 
-const USAGE = 'usage: bun run test:load [--profile smoke|full] [--out docs/LOAD-TEST.md] [--results-dir load-results] [--stub [--stub-corrupt] [--stub-lost-answer]] [--urls http://a,http://b --database-url postgres://...] [--entry src/main.ts]';
+const USAGE = 'usage: bun run test:load [--profile smoke|full] [--out docs/LOAD-TEST.md] [--results-dir load-results] [--stub [--stub-corrupt] [--stub-lost-answer]] [--urls http://a,http://b --database-url postgres://... [--queues commands,dlq,events --docker-faults pg-container,queue-container,network]] [--entry src/main.ts]';
 
 export function parseArgs(argv: string[]): LoadConfig {
   const cfg: LoadConfig = { profile: 'full', outPath: 'docs/LOAD-TEST.md', resultsDir: 'load-results', stub: false, stubCorrupt: false };
@@ -102,6 +104,25 @@ export function parseArgs(argv: string[]): LoadConfig {
       case '--database-url':
         cfg.databaseUrl = value(i++);
         break;
+      case '--queues': {
+        const urls = value(i++).split(',');
+        if (urls.length !== 3) throw new Error('--queues takes three urls: commands,dlq,events');
+        for (const u of urls) {
+          try {
+            new URL(u);
+          } catch {
+            throw new Error(`"${u}" is not a URL`);
+          }
+        }
+        cfg.queues = { commands: urls[0]!, dlq: urls[1]!, events: urls[2]! };
+        break;
+      }
+      case '--docker-faults': {
+        const names = value(i++).split(',');
+        if (names.length !== 3 || names.some((n) => n === '')) throw new Error('--docker-faults takes three names: the Postgres container, the queue container, their network');
+        cfg.dockerFaults = { postgres: names[0]!, queue: names[1]!, network: names[2]! };
+        break;
+      }
       default:
         throw new Error(`unknown flag ${args[i]}`);
     }
@@ -110,6 +131,8 @@ export function parseArgs(argv: string[]): LoadConfig {
   if (cfg.stubLostAnswer && !cfg.stub) throw new Error('--stub-lost-answer needs --stub');
   if (cfg.stub && (cfg.baseUrls || cfg.databaseUrl)) throw new Error('either --stub or --urls with --database-url, not both');
   if ((cfg.baseUrls === undefined) !== (cfg.databaseUrl === undefined)) throw new Error('--urls and --database-url go together');
+  if (cfg.queues && !cfg.baseUrls) throw new Error('--queues needs --urls: they are the queues of a system that is already running');
+  if (cfg.dockerFaults && !cfg.queues) throw new Error('--docker-faults needs --queues: L-5 to L-8 need both');
   return cfg;
 }
 
@@ -254,7 +277,9 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
     const settled = await settleUnknown({ apis, outcomes: record.outcomes, unsettled: record.unsettled });
     await target.beforeReconcile();
     const reconciliation = await reconcileRun(target.sql, record.outcomes, record.initialBalances);
-    const env = await captureEnvironment({ sql: target.sql, instances: apis.length, extra: { perfil: cfg.profile, alvo: target.kind } });
+    // a run inside a container is told the commit and the Docker version by whoever started it, and says which machine the containers are on
+    const host: Record<string, string> = process.env.LOAD_HOST ? { hospedeiro: process.env.LOAD_HOST } : {};
+    const env = await captureEnvironment({ sql: target.sql, instances: apis.length, extra: { perfil: cfg.profile, alvo: target.kind, ...host }, known: knownFromEnv(process.env) });
     const everyPhase = [...phases, ...(infra.sqsOutage ? [infra.sqsOutage.phase] : []), ...(infra.pgPause ? [infra.pgPause.phase] : [])];
     const result: LoadResult = {
       startedAt,
@@ -304,6 +329,16 @@ async function main(argv: string[]): Promise<number> {
         databaseUrl: suite.db.url,
         infra: { queues: suite.queues, sqsProxy: suite.proxies!.sqs, pgProxy: suite.proxies!.pg },
         note: 'A aplicação são três processos com todos os papéis e a configuração padrão do serviço: os tempos reduzidos que a suíte de testes usa não se aplicam aqui. O Postgres e o LocalStack são os da infraestrutura de teste, atrás de proxies TCP que as fases L-7 e L-8 cortam; cada proxy roda num processo próprio, fora do gerador.',
+      };
+    }
+    if (cfg.baseUrls && cfg.queues && cfg.dockerFaults && !cfg.infra) {
+      // a system that runs in containers: its faults are Docker's to make (the queue taken off the network, Postgres paused)
+      const docker = dockerApi();
+      const { postgres, queue, network } = cfg.dockerFaults;
+      cfg = {
+        ...cfg,
+        infra: { queues: cfg.queues, sqsProxy: networkSwitch(docker, { container: queue, network, aliases: [new URL(cfg.queues.events).hostname] }), pgProxy: pauseSwitch(docker, postgres) },
+        note: `A aplicação são ${cfg.baseUrls.length} contêineres da imagem do serviço, com todos os papéis e a configuração padrão, na mesma rede do Docker que o Postgres, o LocalStack e este gerador: nenhuma requisição, instrução SQL ou chamada à fila sai dessa rede, e não há proxy no caminho. As falhas de L-7 e L-8 são feitas pelo Docker: o contêiner da fila é tirado da rede e o do Postgres é pausado.`,
       };
     }
     const result = await runLoad(cfg);

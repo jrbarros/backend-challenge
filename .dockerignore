@@ -1,12 +1,15 @@
 .git
 .superpowers
 node_modules
-test
-docs
+# the load generator needs the test tools and the template of its report; the tests themselves and the other documents stay out
+docs/*
+!docs/LOAD-TEST.template.md
+**/*.test.ts
+**/*.spec.ts
+**/*.inproc.ts
 docker
 scripts
 load-results
-**/*.test.ts
 *.log
 .env*
 docker-compose*.yml

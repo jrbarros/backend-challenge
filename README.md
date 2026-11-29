@@ -94,7 +94,8 @@ bun run infra:down      # removes the test containers and their data
 | `bun run test:integration` | `test/integration`: schema, use case, HTTP, consumer, outbox, worker |
 | `bun run test:concurrency` | `test/concurrency`: the eight scenarios of the challenge, against three processes |
 | `bun run test:chaos` | `test/chaos`: PostgreSQL and SQS cut, frozen and brought back, the pool, shutdown |
-| `bun run test:load` | the load test (`-- --profile smoke` for a short one); it writes `docs/LOAD-TEST.md` |
+| `bun run test:load` | the load test against three processes of this machine (`-- --profile smoke` for a short one), with TCP proxies in front of PostgreSQL and SQS |
+| `bun run test:load:containers` | the load test with the service, PostgreSQL, the queue and the generator in containers on one Docker network (`docker-compose.load.yml`); it writes `docs/LOAD-TEST.md` |
 | `bun run test:mutation` | says that no mutation catalog exists for the application, and exits 1 |
 | `bun run mutate` | the mutation runner (`bun run mutate <catalog.json> <test paths>`); the only catalog is the one of the test tools |
 | `bun run typecheck` | `tsc --noEmit`, strict |
@@ -107,6 +108,8 @@ Three things to know:
 - **`bun test` alone is not the whole suite.** The three files named `*.inproc.ts` start a queue consumer inside the test process. After one has run, that process no longer reuses its HTTP connections (observed with Bun 1.3.5; the cause was not found), and the tests that open many connections later run out of local ports. So those files run in a process of their own: `bun run test` does both stages.
 - **Capabilities.** A test names what it needs of the service (`needs('consumer', 'outbox')`), and `CAPS` in `.env.test` says what exists; `CAPS=all` is the state of the repository. A test whose capability is off is skipped and counted, never passed empty, which is how the suite was written before the service and switched on as it was built.
 - **A burst against one local process.** On macOS a process refuses or resets connections when more than about 128 are opened at the same instant (the accept queue of the kernel). A client that does that to a single local replica sees `ECONNRESET` or a refused connection while the replica is alive and logged nothing.
+
+- **The load test runs in containers.** `bun run test:load:containers` builds the image of the service and the image of the generator, starts everything as a compose project of its own (`wagering-load`), runs the load inside its network and removes it. On macOS and Windows Docker runs in a virtual machine, and a process of the host that talks to a container pays for that path on every statement, more than the database costs: a run with the service on the host measures mostly that. The generator is given the socket of Docker (the control of every container of the machine) to take the queue off the network and to pause PostgreSQL in the two outage phases; nothing of that file is for production.
 
 Every wallet a spec opens is checked when the spec ends, whatever the spec was about: the balance is the sum of its ledger and the versions have no gap (`test/support/preload.ts`).
 

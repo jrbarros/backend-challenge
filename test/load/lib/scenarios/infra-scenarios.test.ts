@@ -143,6 +143,43 @@ const tiny: Scenario = {
   next: (ctx) => ({ body: wagerBody({ wallet: ctx.wallets[0]!, kind: 'BET', amount: '1.00' }) }),
 };
 
+// When the system runs in containers the switch is Docker (a container taken off the network, a container paused), and each change is a call
+// that takes time: the scenario waits for it, so the cut lasts what it says and nothing is measured before the restore is real.
+function slowSwitch(log: string[], takesMs: number) {
+  return {
+    async setMode(mode: 'forward' | 'drop' | 'blackhole') {
+      log.push(`${mode}:asked`);
+      await Bun.sleep(takesMs);
+      log.push(`${mode}:done`);
+    },
+  };
+}
+
+test('sqs outage: a switch that takes time is waited for: the backlog is not read for the recovery before the queue is really back', async () => {
+  const log: string[] = [];
+  const backlog = async () => {
+    if (log.includes('forward:asked')) log.push('read');
+    return 0;
+  };
+  await runSqsOutage({ sqsProxy: slowSwitch(log, 60), cutMs: 80, cutAfterMs: 20, phase: phaseOf(250), backlog, pollMs: 10, recoveryTimeoutMs: 1_000 });
+  expect(log.slice(0, 2)).toEqual(['drop:asked', 'drop:done']);
+  expect(log.slice(2, 5)).toEqual(['forward:asked', 'forward:done', 'read']); // no read between the request to restore and the restore
+});
+
+test('pg pause: a switch that takes time is waited for: the pause lasts what it says, counted from when it is real', async () => {
+  const log: string[] = [];
+  const at = new Map<string, number>();
+  const pg = slowSwitch(log, 60);
+  const timed = { setMode: async (mode: 'forward' | 'drop' | 'blackhole') => {
+    at.set(`${mode}:asked`, performance.now());
+    await pg.setMode(mode);
+    at.set(`${mode}:done`, performance.now());
+  } };
+  await runPgPause({ pgProxy: timed, pauseMs: 100, phase: phaseOf(300), ready: async () => log.includes('forward:done'), pollMs: 10 });
+  expect(log).toEqual(['blackhole:asked', 'blackhole:done', 'forward:asked', 'forward:done']);
+  expect(at.get('forward:asked')! - at.get('blackhole:done')!).toBeGreaterThanOrEqual(95);
+});
+
 test('pg pause counts 503 as backpressure and anything else 5xx as error', async () => {
   const proxy = await proxied();
   // A model of the app: it asks its database through the proxy and says 503 with Retry-After when the database does not answer; every fifth

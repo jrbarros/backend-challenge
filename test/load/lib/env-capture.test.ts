@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { arch, cpus, release, totalmem, type as osType } from 'node:os';
 import { connectSql, type SqlClient } from '../../support/sql';
 import { TEST_ADMIN_URL, waitForPg } from '../../support/compose-wait';
-import { captureEnvironment, runCommand } from './env-capture';
+import { captureEnvironment, knownFromEnv, runCommand } from './env-capture';
 
 let sql: SqlClient;
 beforeAll(async () => {
@@ -74,4 +74,24 @@ test('runCommand gives what the command printed, and nothing when it is not ther
   expect(await runCommand(['sh', '-c', 'echo hello'])).toBe('hello\n');
   expect(await runCommand(['sh', '-c', 'echo hello; exit 3'])).toBeUndefined();
   expect(await runCommand(['a-command-that-does-not-exist-anywhere'])).toBeUndefined();
+});
+
+// A run made inside a container has no git and no docker command: whoever started it says what it knows, and that is not asked of the machine.
+test('what the caller already knows is taken as said, and the machine is not asked for it', async () => {
+  const asked: string[] = [];
+  const run = async (cmd: string[]) => (asked.push(cmd.join(' ')), undefined);
+  const info = await captureEnvironment({ sql, instances: 3, run, known: { gitSha: 'b'.repeat(40), gitDirty: false, docker: 'Docker version 29.1.3, build f52814d' } });
+  expect(info.git).toEqual({ sha: 'b'.repeat(40), dirty: false });
+  expect(info.docker).toBe('Docker version 29.1.3, build f52814d');
+  expect(asked).toEqual([]);
+  const partly = await captureEnvironment({ sql, instances: 3, run, known: { gitSha: 'c'.repeat(40) } });
+  expect(partly.git).toEqual({ sha: 'c'.repeat(40), dirty: false }); // nobody said the tree was modified, and nobody can ask
+  expect(asked).toEqual(['git status --porcelain', 'docker --version']);
+});
+
+test('knownFromEnv reads what the starter of a container run passes on, and nothing when it passed nothing', () => {
+  expect(knownFromEnv({})).toEqual({});
+  expect(knownFromEnv({ LOAD_GIT_SHA: 'd'.repeat(40), LOAD_GIT_DIRTY: 'true', LOAD_DOCKER_VERSION: 'Docker version 29' })).toEqual({ gitSha: 'd'.repeat(40), gitDirty: true, docker: 'Docker version 29' });
+  expect(knownFromEnv({ LOAD_GIT_SHA: 'd'.repeat(40), LOAD_GIT_DIRTY: 'false' })).toEqual({ gitSha: 'd'.repeat(40), gitDirty: false });
+  expect(knownFromEnv({ LOAD_GIT_SHA: '' })).toEqual({});
 });

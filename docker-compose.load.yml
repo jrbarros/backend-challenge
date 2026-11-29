@@ -1,0 +1,115 @@
+# The load bench: the service, its database, its queue and the load generator, all in containers on one Docker network, so that no request,
+# SQL statement or call to the queue leaves that network. On macOS and Windows Docker runs inside a virtual machine, and the path between a
+# process of the host and a container costs more than the database does (docs/LOAD-TEST.md has the measurement); here nothing takes it.
+# There is no proxy in front of anything either: the faults of the run are made by Docker.
+#   bun run test:load:containers            starts this, runs the load, writes the report, removes everything
+# Nothing here is for production. The generator is given the socket of Docker, which is the control of every container of this machine:
+# it uses it to take the queue off the network (L-7) and to pause Postgres (L-8).
+name: wagering-load
+services:
+  postgres:
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?started by scripts/load-containers.ts, which sets it}
+      POSTGRES_DB: wagering
+    # Durable, as the database of a wallet is: fsync and synchronous_commit stay on (the defaults) and the data is on a volume. More memory
+    # and rarer checkpoints than the defaults, which are sized for a small machine; the report prints what was in effect.
+    command: postgres -c max_connections=300 -c shared_buffers=1GB -c max_wal_size=4GB
+    volumes: ["pgdata:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d wagering -h 127.0.0.1"]
+      interval: 1s
+      retries: 60
+
+  localstack:
+    image: localstack/localstack:4.14.0@sha256:3ebc37595918b8accb852f8048fef2aff047d465167edd655528065b07bc364a
+    environment:
+      SERVICES: sqs
+      LOCALSTACK_HOST: localstack:4566
+      SQS_ENDPOINT_STRATEGY: path
+      SQS_DISABLE_CLOUDWATCH_METRICS: ${LOAD_SQS_DISABLE_CLOUDWATCH_METRICS:-1} # the emulator reports every send, receive and delete to its CloudWatch unless told not to
+      LS_LOG: ${LOAD_LS_LOG:-warn} # and writes a line for each request at the default level
+    volumes: ["./docker/localstack/init-queues.sh:/etc/localstack/init/ready.d/init-queues.sh:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": *true'"]
+      interval: 2s
+      retries: 60
+
+  migrate:
+    image: wagering:local
+    pull_policy: never
+    command: ["bun", "src/database/migrate.ts", "up"]
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/wagering
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?started by scripts/load-containers.ts, which sets it}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  # The service as it ships: every role, the default configuration. Each replica is reached by the name of its container.
+  app:
+    image: wagering:local
+    build: { context: ., target: service }
+    init: true
+    deploy: { replicas: 3 } # the command of the generator, below, names the three
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgres://wagering_app:${APP_DB_PASSWORD}@postgres:5432/wagering
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_COMMAND_QUEUE_URL: http://localstack:4566/000000000000/wager-transactions.fifo
+      SQS_DLQ_URL: http://localstack:4566/000000000000/wager-transactions-dlq.fifo
+      SQS_EVENTS_QUEUE_URL: http://localstack:4566/000000000000/wager-events.fifo
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      localstack: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/health/ready').catch(() => undefined); process.exit(r?.ok ? 0 : 1)"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    # a line of log for each request is the default of the service: kept, in a driver that does not grow without end
+    logging: { driver: local, options: { max-size: "20m", max-file: "2" } }
+    ulimits: { nofile: { soft: 65536, hard: 65536 } }
+
+  # Started by `docker compose run`, never by `up`. Its arguments are those of `bun run test:load`.
+  loadgen:
+    profiles: ["loadgen"]
+    image: wagering-load:local
+    build: { context: ., target: load }
+    init: true
+    environment:
+      TEST_SQS_ENDPOINT: http://localstack:4566
+      LOAD_GIT_SHA: ${LOAD_GIT_SHA:-}
+      LOAD_GIT_DIRTY: ${LOAD_GIT_DIRTY:-}
+      LOAD_DOCKER_VERSION: ${LOAD_DOCKER_VERSION:-}
+      LOAD_HOST: ${LOAD_HOST:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${LOAD_OUT:?started by scripts/load-containers.ts, which sets it}:/out
+    depends_on:
+      app: { condition: service_healthy }
+    ulimits: { nofile: { soft: 65536, hard: 65536 } }
+    sysctls:
+      net.ipv4.ip_local_port_range: "1024 65535" # the bursts open and close many connections
+    command:
+      - --profile
+      - ${LOAD_PROFILE:-full}
+      - --out
+      - /out/LOAD-TEST.md
+      - --results-dir
+      - /out
+      - --urls
+      - http://wagering-load-app-1:3000,http://wagering-load-app-2:3000,http://wagering-load-app-3:3000
+      - --database-url
+      - postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/wagering
+      - --queues
+      - http://localstack:4566/000000000000/wager-transactions.fifo,http://localstack:4566/000000000000/wager-transactions-dlq.fifo,http://localstack:4566/000000000000/wager-events.fifo
+      - --docker-faults
+      - wagering-load-postgres-1,wagering-load-localstack-1,wagering-load_default
+
+volumes:
+  pgdata:

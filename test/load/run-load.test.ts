@@ -152,3 +152,24 @@ test('a load run starts the app with the timings it ships with: what the specs s
   expect(loadConfig({ ...base, ...FAST_TIMINGS, ...SHIPPED_TIMINGS }).timings).toEqual(untouched);
   expect(loadConfig({ ...base, ...FAST_TIMINGS }).timings).not.toEqual(untouched); // the timings of the specs are not the shipped ones: the override matters
 });
+
+// A system that runs somewhere else (containers, another machine): its queues are named, and its faults are Docker's to make.
+test('parseArgs reads the queues and the containers of a system that runs in Docker', () => {
+  const cfg = parseArgs([
+    '--urls', 'http://app-1:3000,http://app-2:3000', '--database-url', 'postgres://o:p@postgres:5432/wagering',
+    '--queues', 'http://localstack:4566/000000000000/c.fifo,http://localstack:4566/000000000000/d.fifo,http://localstack:4566/000000000000/e.fifo',
+    '--docker-faults', 'load-postgres-1,load-localstack-1,load',
+  ]);
+  expect(cfg.queues).toEqual({ commands: 'http://localstack:4566/000000000000/c.fifo', dlq: 'http://localstack:4566/000000000000/d.fifo', events: 'http://localstack:4566/000000000000/e.fifo' });
+  expect(cfg.dockerFaults).toEqual({ postgres: 'load-postgres-1', queue: 'load-localstack-1', network: 'load' });
+});
+
+test.each([
+  [['--queues', 'http://a/c.fifo,http://a/d.fifo'], /--queues takes three urls/],
+  [['--queues', 'http://a/c.fifo,nope,http://a/e.fifo'], /"nope" is not a URL/],
+  [['--queues', 'http://a/c.fifo,http://a/d.fifo,http://a/e.fifo'], /--queues needs --urls/],
+  [['--urls', 'http://a', '--database-url', 'postgres://x', '--docker-faults', 'pg,sqs,net'], /--docker-faults needs --queues/],
+  [['--urls', 'http://a', '--database-url', 'postgres://x', '--queues', 'http://a/c.fifo,http://a/d.fifo,http://a/e.fifo', '--docker-faults', 'pg,sqs'], /--docker-faults takes three names/],
+] as [string[], RegExp][])('parseArgs refuses %j', (args, message) => {
+  expect(() => parseArgs(args)).toThrow(message);
+});

@@ -21,7 +21,8 @@ export interface ReceivedEvent {
   data: any;
 }
 
-const sqs = new SQSClient({ region: 'us-east-1', endpoint: `http://127.0.0.1:${TEST_SQS_PORT}`, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
+// The emulator of the compose test stack, unless the caller is somewhere it has another address (the load generator inside the Docker network).
+const sqs = new SQSClient({ region: 'us-east-1', endpoint: process.env.TEST_SQS_ENDPOINT || `http://127.0.0.1:${TEST_SQS_PORT}`, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
 // LocalStack answers with its own host name in queue urls; the tests and the app talk to it by address.
 const byAddress = (url: string) => url.replace(/^(https?:\/\/)[^/]+/, `$1127.0.0.1:${TEST_SQS_PORT}`);
 
