@@ -2,6 +2,7 @@
 // the composition root instead of being resolved by the container: every dependency is visible in one place, and a test can build a part of it.
 import type { Config } from '../config/config';
 import type { CircuitBreaker } from '../database/circuit-breaker';
+import type { FaultInjector } from '../shared/fault-injector';
 import type { Database } from '../database/database';
 import type { CreateWallet } from '../modules/wallet/application/create-wallet';
 import type { ReconcileWallet } from '../modules/wallet/application/reconcile-wallet';
@@ -17,6 +18,7 @@ export interface Services {
   config: Config;
   db: Database;
   breaker: CircuitBreaker;
+  faults: FaultInjector;
   metrics: AppMetrics;
   health: HealthRegistry;
   processWager: ProcessWagerTransaction;

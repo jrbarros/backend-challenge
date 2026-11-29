@@ -16,6 +16,7 @@ import type { RejectionCode } from '../../../shared/domain/failure-codes';
 import { pendingBackoffMs, pendingExpiresAt, type PendingTimings } from '../../../shared/domain/retry-policy';
 import type { MoneyProps } from '../../../shared/domain/money';
 import { AppError } from '../../../shared/errors';
+import type { FaultInjector } from '../../../shared/fault-injector';
 import { log } from '../../../shared/logger';
 import type { Clock, IdGenerator } from '../../../shared/ports';
 import { classifyUniqueViolation } from '../../../shared/sqlstate';
@@ -57,6 +58,7 @@ export interface ProcessDeps {
   ids: IdGenerator;
   timings: PendingTimings;
   rng?: () => number;
+  faults?: FaultInjector; // the hook inside the transaction, in tests only
 }
 
 const OUTCOME_EVENT = { PROCESSED: 'transaction_processed', REJECTED: 'transaction_rejected', PENDING_REFERENCE: 'transaction_pending_reference' } as const;
@@ -137,7 +139,9 @@ export class ProcessWagerTransaction {
           return answer;
         }
         const decision = settleWager({ id: wallet.id, playerId: wallet.playerId, currency: wallet.currency, balance: wallet.balance }, requestOf(cmd), await this.referenceOf(tx, cmd));
-        return this.decideAndWrite(tx, wallet, row, decision, ctx.correlationId, now);
+        const answer = await this.decideAndWrite(tx, wallet, row, decision, ctx.correlationId, now);
+        this.d.faults?.hit('fail_before_commit'); // the last statement before the commit: whatever was written is rolled back with it
+        return answer;
       });
       if (claimConflict) this.d.metrics.uniqueRetry();
       return result;

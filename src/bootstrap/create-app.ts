@@ -22,6 +22,7 @@ import { ProcessWagerTransaction } from '../modules/wagering/application/process
 import { WalletAdmission } from '../modules/wagering/application/wallet-admission';
 import { TransactionRepository } from '../modules/wagering/infrastructure/transaction.repository';
 import { ProblemFilter } from '../shared/http/problem.filter';
+import { FaultInjector } from '../shared/fault-injector';
 import { configureLogger, log } from '../shared/logger';
 import { type Clock, type IdGenerator, systemClock, uuidV7 } from '../shared/ports';
 import { AppModule } from './app.module';
@@ -64,6 +65,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
   const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository(), inbox: new InboxRepository() };
   const clock = overrides.clock ?? systemClock;
   const ids = overrides.ids ?? uuidV7;
+  const faults = new FaultInjector({ point: config.faultInjection, nodeEnv: config.nodeEnv });
   const health = new HealthRegistry();
   health.register('postgres', async () => {
     try {
@@ -78,6 +80,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     config,
     db,
     breaker,
+    faults,
     metrics,
     health,
     walletQueries: new WalletQueries(db),
@@ -92,6 +95,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
       clock,
       ids,
       timings: { ttlMs: t.pendingTtlMs, backoffBaseMs: t.pendingBackoffBaseMs, backoffCapMs: t.pendingBackoffCapMs },
+      faults,
     }),
   };
 
