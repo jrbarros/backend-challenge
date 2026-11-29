@@ -201,7 +201,7 @@ Expected: PASS.
 
 **Files:**
 - Create: `src/main.ts`, `src/bootstrap/create-app.ts`, `src/bootstrap/app.module.ts`, `src/bootstrap/shutdown.ts`, `src/database/database.module.ts`, `src/modules/observability/health.controller.ts`, `health.registry.ts`
-- Modify: `.env.test` (`CAPS=schema,domain,health`)
+- Modify: `.env.test` (`CAPS=schema,domain,health`), `test/concurrency/_setup.ts` (the cluster's `DATABASE_URL` goes through `appUrl(db.url)` from `test/support/app-role.ts` whenever the suite uses the app's own migrations, so the app under test runs as `wagering_app` and a missing grant fails a spec, not production; suites on the fixture migrations of plan 1 keep the owner URL)
 - Test: `src/bootstrap/shutdown.test.ts`, `test/integration/app/boot.test.ts`
 
 **Interfaces:**
