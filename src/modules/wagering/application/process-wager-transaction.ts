@@ -107,14 +107,15 @@ export class ProcessWagerTransaction {
   async resolvePending(o: { transactionId: string; leaseMark: Date; correlationId: string }): Promise<PendingOutcome> {
     const [owner] = await this.d.db.query<{ wallet_id: string }>('select wallet_id from wager_transactions where id = ?', [o.transactionId]);
     if (!owner) return 'GAVE_UP';
-    let outcome: PendingOutcome;
+    let outcome: PendingOutcome = 'GAVE_UP'; // what a look that throws is counted as, too: nothing was written and the row comes back by its lease
     try {
       outcome = await this.d.admission.run(owner.wallet_id, () => this.d.db.transaction((tx) => this.resolveUnderLock(tx, o, owner.wallet_id)));
     } catch (error) {
+      // a wallet with too much waiting: this row is skipped, its lease ends or a wake-up makes it due again
       if (!(error instanceof AppError && error.code === 'WALLET_BUSY')) throw error;
-      outcome = 'GAVE_UP'; // a wallet with too much waiting: this row is skipped, its lease ends or a wake-up makes it due again
+    } finally {
+      this.d.metrics.pendingResolved(outcome);
     }
-    this.d.metrics.pendingResolved(outcome);
     return outcome;
   }
 

@@ -28,8 +28,11 @@ import { WalletQueries } from '../modules/wallet/application/wallet-queries';
 import { TransactionQueries } from '../modules/wagering/application/transaction-queries';
 import { LedgerRepository } from '../modules/wallet/infrastructure/ledger.repository';
 import { WalletRepository } from '../modules/wallet/infrastructure/wallet.repository';
+import { PendingWorker } from '../modules/wagering/application/pending-worker';
 import { ProcessWagerTransaction } from '../modules/wagering/application/process-wager-transaction';
+import { RecoveryGrace } from '../modules/wagering/application/recovery-grace';
 import { WalletAdmission } from '../modules/wagering/application/wallet-admission';
+import { PendingRepository } from '../modules/wagering/infrastructure/pending.repository';
 import { TransactionRepository } from '../modules/wagering/infrastructure/transaction.repository';
 import { ProblemFilter } from '../shared/http/problem.filter';
 import { FaultInjector } from '../shared/fault-injector';
@@ -45,8 +48,8 @@ const PROBE_TIMEOUT_MS = 1_500;
 export interface CreatedApp {
   app: INestApplication;
   services: Services;
-  start(): void; // the background roles of the instance (the consumer today), after the objects exist and before traffic is expected
-  stoppers: Stopper[]; // in the order they stop: the consumer, the publisher, the HTTP server, the database
+  start(): void; // the background roles of the instance (the consumer, the publisher, the worker), after the objects exist and before traffic is expected
+  stoppers: Stopper[]; // in the order they stop: the consumer, the worker, the publisher, the HTTP server, the database
   close(): Promise<void>; // all of them, in that order
 }
 
@@ -83,7 +86,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     },
   });
   metrics.bindDatabase(db);
-  const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository(), inbox: new InboxRepository() };
+  const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository(), inbox: new InboxRepository(), pending: new PendingRepository() };
   const clock = overrides.clock ?? systemClock;
   const ids = overrides.ids ?? uuidV7;
   const faults = new FaultInjector({ point: config.faultInjection, nodeEnv: config.nodeEnv });
@@ -138,6 +141,13 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     services.consumer = new CommandConsumer({ config, sqs, useCase: services.processWager, breaker, faults, metrics, deadLetter: new DeadLetter(sqs, config.sqs.dlqUrl!), db, failures: new MessageFailuresRepository() });
   }
 
+  // Scheduled here, with nothing to call it: every instance with the role looks at the pending transactions that are due. The grace is its own,
+  // and it is applied by the worker before its first claim and after every recovery of the database.
+  if (config.roles.has('worker')) {
+    const grace = new RecoveryGrace({ pending: repos.pending, db, breaker, graceMs: t.recoveryGraceMs });
+    services.worker = new PendingWorker({ config, db, pending: repos.pending, useCase: services.processWager, breaker, grace });
+  }
+
   const publisherClients: { destroy(): void }[] = [];
   let retention: RetentionJob | undefined;
   if (config.roles.has('publisher')) {
@@ -185,6 +195,8 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
           },
         ]
       : []),
+    // after the consumer, which feeds it, and before the publisher, which sends what its last pass committed
+    ...(services.worker ? [{ name: 'worker', stop: () => services.worker!.stop() }] : []),
     ...(services.publisher
       ? [
           {
@@ -217,6 +229,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     services,
     start() {
       services.consumer?.start();
+      services.worker?.start();
       services.publisher?.start();
       retention?.start();
     },

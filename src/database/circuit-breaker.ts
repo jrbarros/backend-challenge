@@ -43,6 +43,12 @@ export class CircuitBreaker {
     return this.cooldown;
   }
 
+  // How many times it closed. Whoever owes something to every recovery (the grace of the pending transactions) compares it with the last value it
+  // answered, instead of listening: a recovery that happened while it was busy is not missed, and two in a row are answered once.
+  get closes(): number {
+    return this.epoch;
+  }
+
   // Opens it, and the probe comes after the cooldown. While it is open or half-open, more failures say nothing new: no second timer.
   reportInfraFailure(): void {
     if (this.current !== 'closed' || this.disposed) return;

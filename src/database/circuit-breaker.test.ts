@@ -134,3 +134,18 @@ test('dispose stops the timer: an open breaker that is disposed never probes', a
   await Bun.sleep(80);
   expect(probes.length).toBe(0);
 });
+
+test('closes counts the times it closed and nothing else: an opening and a failed probe do not move it', async () => {
+  const { breaker, probes } = setup();
+  expect(breaker.closes).toBe(0);
+  breaker.reportInfraFailure();
+  await until(() => probes.length === 1, 'probe 1');
+  probes[0]!.reject();
+  await until(() => breaker.state === 'open', 'open again');
+  expect(breaker.closes).toBe(0);
+  await until(() => probes.length === 2, 'probe 2');
+  probes[1]!.resolve();
+  await until(() => breaker.state === 'closed', 'closed');
+  expect(breaker.closes).toBe(1);
+  breaker.dispose();
+});

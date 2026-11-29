@@ -9,6 +9,7 @@ import type { ReconcileWallet } from '../modules/wallet/application/reconcile-wa
 import type { WalletQueries } from '../modules/wallet/application/wallet-queries';
 import type { TransactionQueries } from '../modules/wagering/application/transaction-queries';
 import type { ProcessWagerTransaction } from '../modules/wagering/application/process-wager-transaction';
+import type { PendingWorker } from '../modules/wagering/application/pending-worker';
 import type { OutboxPublisher } from '../modules/messaging/application/outbox-publisher';
 import type { CommandConsumer } from '../modules/messaging/application/command-consumer';
 import type { HealthRegistry } from '../modules/observability/health.registry';
@@ -29,5 +30,6 @@ export interface Services {
   reconcile: ReconcileWallet;
   consumer?: CommandConsumer; // only with the consumer role
   publisher?: OutboxPublisher; // only with the publisher role
+  worker?: PendingWorker; // only with the worker role
   transactionQueries: TransactionQueries;
 }

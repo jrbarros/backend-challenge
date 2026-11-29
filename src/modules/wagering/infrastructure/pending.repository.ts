@@ -58,15 +58,19 @@ export class PendingRepository {
   }
 
   // (The driver of the ORM returns timestamps as text, so the ones read here are read as epoch milliseconds and made into Dates.)
-  // The worker's claim: the due rows, oldest first, with their next look pushed `leaseMs` ahead. What comes back is the lease mark, which the
-  // worker must still find in the row when it holds the lock of the wallet: if it does not, someone else took the row, and it gives up.
+  // The worker's claim: the rows whose look is due the longest, with their next look pushed `leaseMs` ahead. What comes back is the lease mark,
+  // which the worker must still find in the row when it holds the lock of the wallet: if it does not, someone else took the row, and it gives up.
+  // They come back oldest first (an UPDATE returns its rows in no order of its own): the worker takes the rows of a wallet in the order it gets
+  // them, and of two reversals that wait for the same reference the one that was asked first is the one that must take it.
   async claimDue(db: Database, o: { limit: number; leaseMs: number }): Promise<{ id: string; walletId: string; leaseMark: Date }[]> {
     const rows = await db.query<{ id: string; wallet_id: string; next_attempt_ms: number }>(
-      `update wager_transactions set next_attempt_at = now() + (? * interval '1 millisecond')
-        where id in (
-          select id from wager_transactions where status = 'PENDING_REFERENCE' and next_attempt_at <= now()
-           order by next_attempt_at, created_at limit ? for no key update skip locked)
-        returning id, wallet_id, (extract(epoch from next_attempt_at) * 1000)::float8 as next_attempt_ms`,
+      `with claimed as (
+         update wager_transactions set next_attempt_at = now() + (? * interval '1 millisecond')
+          where id in (
+            select id from wager_transactions where status = 'PENDING_REFERENCE' and next_attempt_at <= now()
+             order by next_attempt_at, created_at limit ? for no key update skip locked)
+          returning id, wallet_id, next_attempt_at, created_at)
+       select id, wallet_id, (extract(epoch from next_attempt_at) * 1000)::float8 as next_attempt_ms from claimed order by created_at, id`,
       [o.leaseMs, o.limit],
     );
     return rows.map((r) => ({ id: r.id, walletId: r.wallet_id, leaseMark: new Date(r.next_attempt_ms) }));
