@@ -87,6 +87,17 @@ export async function pollForAllEvents(url: string, expectedEventIds: string[], 
   return events;
 }
 
+// Waits until nothing is visible, in flight or delayed; on timeout it says what is left.
+export async function waitForEmptyQueue(url: string, opts: { timeoutMs?: number } = {}): Promise<void> {
+  let depth = await queueDepth(url);
+  const empty = (d: typeof depth) => d.visible + d.inFlight + d.delayed === 0;
+  try {
+    await pollUntil(async () => empty((depth = await queueDepth(url))), { timeoutMs: opts.timeoutMs ?? 30_000, intervalMs: 100, description: 'the queue to be empty' });
+  } catch {
+    throw new Error(`${url} still has messages: visible ${depth.visible}, in flight ${depth.inFlight}, delayed ${depth.delayed}`);
+  }
+}
+
 export function firstDeliveries(events: ReceivedEvent[]): ReceivedEvent[] {
   const seen = new Set<string>();
   return events.filter((e) => {

@@ -1,9 +1,11 @@
-import { ListQueuesCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { GetQueueAttributesCommand, ListQueuesCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { expect, test } from 'bun:test';
+import { Client } from 'pg';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bet, bootSuite, FAST_TIMINGS, openWallet, refundOf, rollbackOf, appMigrator } from '../concurrency/_setup';
+import { APP_NAME, chaosOptions, CHAOS_TIMINGS } from '../chaos/_chaos';
+import { appMigrator, bet, bootSuite, FAST_TIMINGS, openWallet, refundOf, rollbackOf, type SuiteOptions } from '../concurrency/_setup';
 import { ApiClient } from '../support/api-client';
 import { wagerBody } from '../support/builders';
 import { TEST_ADMIN_URL, TEST_SQS_PORT, waitForPg } from '../support/compose-wait';
@@ -139,8 +141,11 @@ test('useSuite boots once, on first use, and stops everything at the end of the 
   const child = Bun.spawnSync([process.execPath, 'test', '--timeout', '30000', probe], { cwd: `${import.meta.dir}/../..`, stdout: 'pipe', stderr: 'pipe' });
   const out = `${child.stdout.toString()}${child.stderr.toString()}`;
   expect(child.exitCode).toBe(0);
-  const seen = JSON.parse(/^PROBE (.*)$/m.exec(out)![1]!) as { db: string; pids: number[] };
+  const seen = JSON.parse(/^PROBE (.*)$/m.exec(out)![1]!) as { db: string; pids: number[]; ports: number[]; appName: string };
   expect(seen.pids).toHaveLength(2);
+  expect(seen.ports).toHaveLength(2); // useChaosSuite brings the proxies
+  expect(seen.appName).toBe('wagering-app');
+  for (const port of seen.ports) await expect(Bun.connect({ hostname: '127.0.0.1', port, socket: { data() {} } })).rejects.toThrow(); // and they went with the suite
   expect(seen.pids.some(alive)).toBe(false);
   expect(await testDatabases()).not.toContain(seen.db);
 });
@@ -154,7 +159,7 @@ test('bet, refundOf and rollbackOf build the bodies the specs send', () => {
   }
 });
 
-const fixtureSuite = (o: { instances?: number } = {}) => bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), instances: 1, ...o });
+const fixtureSuite = (o: SuiteOptions = {}) => bootSuite({ entry: ECHO, migrationsDir: FIXTURE_MIGRATIONS, migrate: sqlFilesRunner(FIXTURE_MIGRATIONS), instances: 1, ...o });
 
 test('openWallet creates the wallet through the API of a suite and registers it on that suite, whichever was booted last', async () => {
   const a = await fixtureSuite();
@@ -186,4 +191,81 @@ test('openWallet refuses an api that belongs to no running suite', async () => {
   await suite.stop();
   await expect(openWallet(api, '1.00')).rejects.toThrow(/needs the api of a running suite/);
   await expect(openWallet(new ApiClient('http://127.0.0.1:1'), '1.00')).rejects.toThrow(/needs the api of a running suite/);
+});
+
+const connectsTo = async (url: string) => {
+  const client = new Client({ connectionString: url });
+  try {
+    await client.connect();
+    return (await client.query('select current_database() as name')).rows[0].name as string;
+  } catch {
+    return undefined;
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+};
+
+test('bootSuite without proxies talks to the infrastructure directly', async () => {
+  const suite = await fixtureSuite();
+  try {
+    expect(suite.proxies).toBeUndefined();
+    expect(suite.env.DATABASE_URL).toBe(suite.db.url);
+  } finally {
+    await suite.stop();
+  }
+});
+
+test('bootSuite can put proxies between the app and Postgres and between the app and SQS, and the guard lets them through', async () => {
+  const suite = await fixtureSuite({ proxies: true });
+  let urls: string[] = [];
+  try {
+    const { pg, sqs } = suite.proxies!;
+    expect(pg.port).not.toBe(sqs.port);
+    // the app is given the proxies' ports and nothing else of the infrastructure
+    expect(new URL(suite.env.DATABASE_URL!).port).toBe(String(pg.port));
+    expect(new URL(suite.env.AWS_ENDPOINT_URL!).port).toBe(String(sqs.port));
+    urls = [suite.env.SQS_COMMAND_QUEUE_URL!, suite.env.SQS_DLQ_URL!, suite.env.SQS_EVENTS_QUEUE_URL!];
+    for (const url of urls) expect(new URL(url).port).toBe(String(sqs.port));
+    expect(urls.map((u) => new URL(u).pathname)).toEqual([suite.queues.commands, suite.queues.dlq, suite.queues.events].map((u) => new URL(u).pathname));
+    expect(new URL(suite.env.DATABASE_URL!).pathname).toBe(new URL(suite.db.url).pathname);
+    // and they work, in both modes
+    expect(await connectsTo(suite.env.DATABASE_URL!)).toBe(suite.db.name);
+    // SQS the way the app reaches it: a client whose endpoint is the one it was given (the SDK takes that over the host of a queue url)
+    const appSqs = new SQSClient({ region: 'us-east-1', endpoint: suite.env.AWS_ENDPOINT_URL, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
+    const attributes = () => appSqs.send(new GetQueueAttributesCommand({ QueueUrl: urls[0]!, AttributeNames: ['ApproximateNumberOfMessages'] }));
+    expect((await attributes()).Attributes?.ApproximateNumberOfMessages).toBe('0');
+    sqs.setMode('drop');
+    await expect(attributes()).rejects.toThrow();
+    sqs.setMode('forward');
+    expect((await attributes()).Attributes?.ApproximateNumberOfMessages).toBe('0');
+    pg.setMode('drop');
+    expect(await connectsTo(suite.env.DATABASE_URL!)).toBeUndefined();
+    expect(await connectsTo(suite.db.url)).toBe(suite.db.name); // the database itself never went away
+    pg.setMode('forward');
+    expect(await connectsTo(suite.env.DATABASE_URL!)).toBe(suite.db.name);
+    const portOfSqs = sqs.port;
+    await suite.stop();
+    await expect(Bun.connect({ hostname: '127.0.0.1', port: portOfSqs, socket: { data() {} } })).rejects.toThrow(); // the proxies went with the suite
+  } finally {
+    await suite.stop();
+  }
+});
+
+test('chaosOptions puts the proxies on and tunes the times of the outage specs, and the caller can change both', () => {
+  expect(CHAOS_TIMINGS).toEqual({
+    STATEMENT_TIMEOUT_MS: '2000',
+    HANDLER_TIMEOUT_MS: '3000',
+    BREAKER_COOLDOWN_MIN_MS: '200',
+    BREAKER_COOLDOWN_MAX_MS: '800',
+    SQS_VISIBILITY_TIMEOUT_S: '5',
+    RECOVERY_GRACE_MS: '3000',
+  });
+  expect(APP_NAME).toBe('wagering-app');
+  expect(chaosOptions()).toEqual({ proxies: true, env: { ...CHAOS_TIMINGS, PGAPPNAME: 'wagering-app' } });
+  expect(chaosOptions({ instances: 1, env: { DB_POOL_MAX: '2', HANDLER_TIMEOUT_MS: '60000' } })).toEqual({
+    instances: 1,
+    proxies: true,
+    env: { ...CHAOS_TIMINGS, PGAPPNAME: 'wagering-app', DB_POOL_MAX: '2', HANDLER_TIMEOUT_MS: '60000' },
+  });
+  expect(chaosOptions({ proxies: false }).proxies).toBe(true); // the proxies are the point
 });

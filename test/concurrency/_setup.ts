@@ -5,11 +5,12 @@ import { afterAll } from 'bun:test';
 import { ApiClient, type WalletView } from '../support/api-client';
 import { money, type SubmitBody, uuid, wagerBody } from '../support/builders';
 import { assertEntryExists, type Cluster, startCluster } from '../support/cluster';
-import { TEST_ADMIN_URL, TEST_SQS_PORT, waitForInfra } from '../support/compose-wait';
+import { TEST_ADMIN_URL, TEST_PG_PORT, TEST_SQS_PORT, waitForInfra } from '../support/compose-wait';
 import { registerWallet } from '../support/invariants';
 import type { SqlClient } from '../support/sql';
 import { createQueues, type QueueSet } from '../support/sqs-harness';
 import { createSuiteDatabase, type MigrationRunner, type SuiteDatabase } from '../support/suite-database';
+import { startTcpProxy, type TcpProxy } from '../support/tcp-proxy';
 
 // What the app plans must provide; these three constants are the only place that knows.
 export const APP_ENTRY = 'src/main.ts';
@@ -40,6 +41,7 @@ export interface SuiteOptions {
   entry?: string;
   migrationsDir?: string;
   migrate?: MigrationRunner;
+  proxies?: boolean; // TCP proxies between the app and Postgres and between the app and SQS, for the specs that cut them
 }
 export interface Suite {
   apis: ApiClient[];
@@ -47,6 +49,7 @@ export interface Suite {
   db: SuiteDatabase;
   queues: QueueSet;
   cluster: Cluster;
+  proxies?: { pg: TcpProxy; sqs: TcpProxy };
   entry: string; // with env: what a spec needs to start another instance of the same app on the same database and queues
   env: Record<string, string>;
   stop(): Promise<void>;
@@ -69,27 +72,40 @@ export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
     const db = await createSuiteDatabase({ adminUrl: TEST_ADMIN_URL, migrationsDir, runMigrations: o.migrate ?? appMigrator() });
     undo.push(() => db.drop());
     const queues = await createQueues(`s-${uuid().slice(-12)}`);
+    // The spec's own handles (db, queues) stay direct; what the app is given goes through the proxies, when there are any.
+    let proxies: Suite['proxies'];
+    if (o.proxies) {
+      proxies = { pg: await startTcpProxy({ host: '127.0.0.1', port: TEST_PG_PORT }), sqs: await startTcpProxy({ host: '127.0.0.1', port: TEST_SQS_PORT }) };
+      const { pg, sqs } = proxies;
+      undo.push(() => Promise.all([pg.close(), sqs.close()]));
+    }
+    const via = (url: string, proxy?: TcpProxy) => {
+      if (!proxy) return url;
+      const u = new URL(url);
+      u.port = String(proxy.port);
+      return u.toString();
+    };
     const env = {
-      DATABASE_URL: db.url,
-      AWS_ENDPOINT_URL: `http://127.0.0.1:${TEST_SQS_PORT}`,
+      DATABASE_URL: via(db.url, proxies?.pg),
+      AWS_ENDPOINT_URL: `http://127.0.0.1:${proxies?.sqs.port ?? TEST_SQS_PORT}`,
       AWS_REGION: 'us-east-1',
       AWS_ACCESS_KEY_ID: 'test',
       AWS_SECRET_ACCESS_KEY: 'test',
-      SQS_COMMAND_QUEUE_URL: queues.commands,
-      SQS_DLQ_URL: queues.dlq,
-      SQS_EVENTS_QUEUE_URL: queues.events,
+      SQS_COMMAND_QUEUE_URL: via(queues.commands, proxies?.sqs),
+      SQS_DLQ_URL: via(queues.dlq, proxies?.sqs),
+      SQS_EVENTS_QUEUE_URL: via(queues.events, proxies?.sqs),
       FAULT_INJECTION: '',
       ...FAST_TIMINGS,
       ...o.env,
     };
-    const cluster = await startCluster({ n: o.instances ?? 3, entry, env, rolesPerInstance: o.rolesPerInstance });
+    const cluster = await startCluster({ n: o.instances ?? 3, entry, env, rolesPerInstance: o.rolesPerInstance, proxyPorts: proxies && [proxies.pg.port, proxies.sqs.port] });
     undo.push(() => cluster.stopAll());
     const apis = cluster.instances.map((i) => new ApiClient(i.baseUrl));
     for (const api of apis) {
       sqlOf.set(api, db.sql);
       owned.push(api);
     }
-    return { apis, sql: db.sql, db, queues, cluster, entry, env, stop: () => unwind(false) };
+    return { apis, sql: db.sql, db, queues, cluster, proxies, entry, env, stop: () => unwind(false) };
   } catch (error) {
     await unwind(true);
     throw error;

@@ -1,9 +1,9 @@
-import { CreateQueueCommand, GetQueueAttributesCommand, ReceiveMessageCommand, SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { CreateQueueCommand, DeleteMessageCommand, GetQueueAttributesCommand, ReceiveMessageCommand, SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { beforeAll, expect, test } from 'bun:test';
 import { groupBy, range, uuid, wagerBody, wagerMessage } from '../support/builders';
 import { TEST_SQS_PORT, waitForSqs } from '../support/compose-wait';
 import { pollUntil } from '../support/poll';
-import { createQueues, drainEvents, firstDeliveries, pollForAllEvents, queueDepth, sendWagerMessage } from '../support/sqs-harness';
+import { createQueues, drainEvents, firstDeliveries, pollForAllEvents, queueDepth, sendWagerMessage, waitForEmptyQueue } from '../support/sqs-harness';
 
 // What the tests check the harness against: a client of their own.
 const raw = new SQSClient({ region: 'us-east-1', endpoint: `http://127.0.0.1:${TEST_SQS_PORT}`, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
@@ -147,4 +147,24 @@ test('firstDeliveries keeps the first occurrence of each eventId, in order', () 
   const events = [event(1), event(2), event(1), event(3), event(2)];
   expect(firstDeliveries(events).map((e) => e.eventId)).toEqual(['ev-1', 'ev-2', 'ev-3']);
   expect(firstDeliveries([])).toEqual([]);
+});
+
+test('waitForEmptyQueue returns when nothing is visible, in flight or delayed, and says what is left when the time runs out', async () => {
+  const q = await freshQueues();
+  await waitForEmptyQueue(q.commands, { timeoutMs: 2_000 }); // empty from the start
+  await sendWagerMessage(q, wagerMessage(wagerBody({ wallet, kind: 'BET', amount: '1.00' })));
+  const waiting = waitForEmptyQueue(q.commands, { timeoutMs: 10_000 });
+  await Bun.sleep(300);
+  const message = await pollUntil(async () => (await receiveRaw(q.commands)).Messages?.[0], { timeoutMs: 5_000, intervalMs: 50, description: 'the message' });
+  expect(await Promise.race([waiting.then(() => 'empty'), Bun.sleep(600).then(() => 'waiting')])).toBe('waiting'); // in flight is not empty
+  await raw.send(new DeleteMessageCommand({ QueueUrl: q.commands, ReceiptHandle: message.ReceiptHandle! }));
+  await waiting;
+
+  await sendWagerMessage(q, wagerMessage(wagerBody({ wallet, kind: 'BET', amount: '1.00' })));
+  await expect(waitForEmptyQueue(q.commands, { timeoutMs: 700 })).rejects.toThrow(/still has messages: visible 1, in flight 0, delayed 0/);
+
+  const slow = await raw.send(new CreateQueueCommand({ QueueName: `h-${uuid().slice(-12)}-delay.fifo`, Attributes: { FifoQueue: 'true', DelaySeconds: '30' } }));
+  await raw.send(new SendMessageCommand({ QueueUrl: slow.QueueUrl!, MessageBody: '{}', MessageGroupId: 'g', MessageDeduplicationId: uuid() }));
+  await pollUntil(async () => (await queueDepth(slow.QueueUrl!)).delayed === 1, { timeoutMs: 5_000, intervalMs: 50, description: 'one delayed message' });
+  await expect(waitForEmptyQueue(slow.QueueUrl!, { timeoutMs: 500 })).rejects.toThrow(/delayed 1/); // a delayed message is not empty either
 });

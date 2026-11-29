@@ -7,6 +7,7 @@
     "test:unit": "bun test --timeout 30000 test/support",
     "test:integration": "bun test --timeout 30000 test/integration",
     "test:concurrency": "bun test --timeout 60000 test/concurrency",
+    "test:chaos": "bun test --timeout 120000 test/chaos",
     "mutate": "bun scripts/mutate.ts",
     "typecheck": "tsc --noEmit",
     "infra:up": "docker compose -f docker-compose.test.yml up -d --wait",
