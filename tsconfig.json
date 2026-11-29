@@ -4,6 +4,7 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "experimentalDecorators": true,
     "types": ["bun"],
     "noEmit": true,
     "skipLibCheck": true

@@ -53,6 +53,14 @@ test('guard refuses MIKRO_ORM_* variables', () => {
   refused({ ...okEnv, MIKRO_ORM_DB_NAME: 'x' });
 });
 
+// MikroORM writes this one itself, into the process that configures it (Configuration.js), so a test file that boots an ORM in process
+// would otherwise make every later suite of the same `bun test` run refuse to start. It only chooses colours: it cannot point anywhere.
+test('guard lets MIKRO_ORM_COLORS through and still refuses every other MIKRO_ORM_* variable, naming only those', () => {
+  expect(() => assertTestEnvironment({ ...okEnv, MIKRO_ORM_COLORS: 'false' })).not.toThrow();
+  expect(() => assertTestEnvironment({ ...okEnv, MIKRO_ORM_COLORS: 'false', MIKRO_ORM_DB_NAME: 'x' })).toThrow(/MIKRO_ORM_DB_NAME/);
+  expect(() => assertTestEnvironment({ ...okEnv, MIKRO_ORM_COLORS: 'false', MIKRO_ORM_DB_NAME: 'x' })).not.toThrow(/MIKRO_ORM_COLORS/);
+});
+
 test('guard messages never echo the password', () => {
   for (const url of [
     'postgres://u:hunter2@db.example.com:55432/wagering_test_x',
