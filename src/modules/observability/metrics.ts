@@ -3,6 +3,7 @@
 // is an error to a client that reads it, and a zero must be a real zero. The methods are the ones the use cases call; the other metrics are
 // public fields for the modules that own them (the consumer, the publisher, the health and the HTTP layer).
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
+import type { Reader } from '../../database/database';
 
 export class AppMetrics {
   readonly registry = new Registry();
@@ -21,8 +22,12 @@ export class AppMetrics {
     registers: [this.registry],
   });
   private readonly lockTimeouts = this.counter('wallet_lock_timeouts_total', 'Requests that gave up waiting for the lock of a wallet');
-  readonly outboxLag = this.gauge('outbox_lag_seconds', 'Age of the oldest event not yet published (database-wide: take the maximum across instances)');
-  readonly outboxPending = this.gauge('outbox_pending_total', 'Events written and not yet published (database-wide: take the maximum across instances)');
+  // The two gauges below are the database's, not the process's: they read it on every scrape, and every instance reads the same rows. A scraper
+  // that sums them across instances counts each event once per instance; it must take the maximum. When the read fails the gauges keep no value
+  // for that scrape (a gauge that says 0 because it could not look would say "all published" at the worst moment) and the error is counted.
+  private readonly databaseGauge = (name: string, help: string) => new Gauge({ name, help, registers: [this.registry], collect: () => this.readOutbox() });
+  readonly outboxLag = this.databaseGauge('outbox_lag_seconds', 'Age of the oldest event not yet published (database-wide: take the maximum across instances)');
+  readonly outboxPending = this.databaseGauge('outbox_pending_total', 'Events written and not yet published (database-wide: take the maximum across instances)');
   readonly outboxPublished = this.counter('outbox_published_total', 'Events this instance published');
   readonly breakerOpen = this.gauge('circuit_breaker_open', '1 while the circuit breaker of the database is open');
   readonly reconciliationMismatches = this.counter('reconciliation_mismatch_total', 'Reconciliations that found a wallet that does not add up');
@@ -36,6 +41,37 @@ export class AppMetrics {
     buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
     registers: [this.registry],
   });
+
+  private reader?: Reader;
+
+  // Until the database is bound the two gauges keep their zero from the constructor: a process with no database has nothing waiting.
+  bindDatabase(reader: Reader): void {
+    this.reader = reader;
+  }
+
+  // One read per scrape for both gauges: each of them waits for it, because a gauge that did not wait would be rendered with the value of the
+  // scrape before.
+  private reading?: Promise<void>;
+  private readOutbox(): Promise<void> {
+    return (this.reading ??= this.queryOutbox().finally(() => {
+      this.reading = undefined;
+    }));
+  }
+
+  private async queryOutbox(): Promise<void> {
+    if (!this.reader) return;
+    try {
+      const [row] = await this.reader.query<{ pending: number; lag: number }>(
+        `select count(*)::int as pending, coalesce(extract(epoch from now() - min(created_at)), 0)::float8 as lag from outbox_messages where published_at is null and failed_at is null`,
+      );
+      this.outboxPending.set(row!.pending);
+      this.outboxLag.set(row!.lag);
+    } catch {
+      this.outboxPending.remove();
+      this.outboxLag.remove();
+      this.collectErrors.inc();
+    }
+  }
 
   constructor() {
     this.breakerOpen.set(0);

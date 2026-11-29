@@ -57,16 +57,29 @@ export interface ProcessDeps {
   rng?: () => number;
 }
 
+const OUTCOME_EVENT = { PROCESSED: 'transaction_processed', REJECTED: 'transaction_rejected', PENDING_REFERENCE: 'transaction_pending_reference' } as const;
+
 export class ProcessWagerTransaction {
   constructor(private readonly d: ProcessDeps) {}
 
   async execute(cmd: SubmitCommand, ctx: { correlationId: string; source: SubmitSource }): Promise<SubmitResult> {
     if (ctx.source.type !== 'HTTP') throw new Error('the queue source arrives with the consumer (plan 5)');
+    const started = performance.now();
     try {
       const answered = await this.shortcut(cmd);
       const result = answered ?? (await this.d.admission.run(cmd.walletId, () => this.run(cmd, ctx, false)));
       if (result.idempotentReplay) this.d.metrics.replay();
       else this.d.metrics.transaction(result.status, cmd.kind);
+      // what happened, by ids and code only: no amount, no balance, no player (the log contract)
+      log.info({
+        event: result.idempotentReplay ? 'transaction_replayed' : OUTCOME_EVENT[result.status],
+        transactionId: result.transactionId,
+        walletId: cmd.walletId,
+        providerId: cmd.providerId,
+        errorCode: result.failureCode,
+        durationMs: Math.round(performance.now() - started),
+        correlationId: ctx.correlationId,
+      });
       return result;
     } catch (error) {
       if (error instanceof AppError && (error.code === 'IDEMPOTENCY_CONFLICT' || error.code === 'EXTERNAL_TRANSACTION_CONFLICT')) this.d.metrics.conflict();

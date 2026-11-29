@@ -43,6 +43,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     statementTimeoutMs: t.statementTimeoutMs,
     idleInTransactionTimeoutMs: t.idleInTransactionTimeoutMs,
   });
+  metrics.bindDatabase(db);
   const repos = { wallets: new WalletRepository(), ledger: new LedgerRepository(), transactions: new TransactionRepository(), outbox: new OutboxRepository() };
   const clock = overrides.clock ?? systemClock;
   const ids = overrides.ids ?? uuidV7;
@@ -77,6 +78,12 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
 
   const app = await NestFactory.create(AppModule.forServices(services), { logger: false });
   app.useGlobalFilters(new ProblemFilter());
+  // latency by the pattern of the route that answered (`/wallets/:id`), never by the path that was asked: the paths are unbounded, a label is not
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const stop = services.metrics.httpDuration.startTimer();
+    res.on('finish', () => stop({ route: (req.route?.path as string | undefined) ?? 'unmatched', method: req.method, status: String(res.statusCode) }));
+    next();
+  });
   // the correlation id: the one the caller sent, or one made here, and echoed so that both sides can find the request in their logs
   app.use((req: Request, res: Response, next: NextFunction) => {
     const sent = req.headers['x-correlation-id'];

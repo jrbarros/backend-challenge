@@ -20,6 +20,8 @@ export interface CreateOrmOptions {
   queryTimeoutMs?: number;
   connectTimeoutMs?: number;
   entities?: EntitySchema<any>[];
+  // What knex says about its pool (it prints to the console otherwise, in a format of its own). It gets the text of the message.
+  onWarning?: (message: string) => void;
 }
 
 // `connect: false`: a process that starts while Postgres is down must stay alive and answer 503 (X-1, X-4); the pool connects on first use.
@@ -34,7 +36,7 @@ export function createOrm(o: CreateOrmOptions): Promise<MikroORM> {
     discovery: { warnWhenNoEntities: false },
     allowGlobalContext: false, // every operation forks its own entity manager
     pool: { min: 0, max: o.poolMax ?? 10, acquireTimeoutMillis: o.acquireTimeoutMs ?? 3000 },
-    driverOptions: { connection },
+    driverOptions: { connection, ...(o.onWarning ? { log: { warn: o.onWarning, error: o.onWarning, deprecate: o.onWarning } } : {}) },
     connect: false,
   });
 }

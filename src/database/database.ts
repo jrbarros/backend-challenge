@@ -3,6 +3,7 @@
 // in a new transaction when the database picks it as a deadlock victim, and a failure is seen by what it means (DbError), not by its driver.
 import type { EntityManager, Knex } from '@mikro-orm/postgresql';
 import { Client } from 'pg';
+import { log } from '../shared/logger';
 import { classifySqlState } from '../shared/sqlstate';
 import { DbError, isDatabaseError, toDbError } from './db-error';
 import { ENTITIES } from './entities';
@@ -64,6 +65,8 @@ export class Database implements Reader {
       queryTimeoutMs: o.queryTimeoutMs ?? o.statementTimeoutMs + 1_000,
       connectTimeoutMs: o.connectTimeoutMs ?? 2_000,
       entities: ENTITIES,
+      // the pool warns, in text, that a connection it held was closed under it (a restart, a cut): a line of the log like any other, with no text
+      onWarning: (message) => log.warn({ event: message.startsWith('Connection Error') ? 'database_connection_lost' : 'database_pool_warning' }),
     });
     if (o.onQuery) {
       const onQuery = o.onQuery;
