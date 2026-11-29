@@ -47,6 +47,8 @@ export interface Suite {
   db: SuiteDatabase;
   queues: QueueSet;
   cluster: Cluster;
+  entry: string; // with env: what a spec needs to start another instance of the same app on the same database and queues
+  env: Record<string, string>;
   stop(): Promise<void>;
 }
 
@@ -82,7 +84,7 @@ export async function bootSuite(o: SuiteOptions = {}): Promise<Suite> {
     const cluster = await startCluster({ n: o.instances ?? 3, entry, env, rolesPerInstance: o.rolesPerInstance });
     undo.push(() => cluster.stopAll());
     currentSql = db.sql;
-    return { apis: cluster.instances.map((i) => new ApiClient(i.baseUrl)), sql: db.sql, db, queues, cluster, stop: () => unwind(false) };
+    return { apis: cluster.instances.map((i) => new ApiClient(i.baseUrl)), sql: db.sql, db, queues, cluster, entry, env, stop: () => unwind(false) };
   } catch (error) {
     await unwind(true);
     throw error;

@@ -370,5 +370,13 @@
   {"id": "setup-timing-pending", "file": "test/concurrency/_setup.ts", "old": "PENDING_POLL_MS: '200'", "new": "PENDING_POLL_MS: '2000'", "tests": ["test/integration/suite-setup.test.ts"]},
   {"id": "setup-timing-long-poll", "file": "test/concurrency/_setup.ts", "old": "SQS_LONG_POLL_S: '1'", "new": "SQS_LONG_POLL_S: '20'", "tests": ["test/integration/suite-setup.test.ts"]},
   {"id": "setup-timing-visibility", "file": "test/concurrency/_setup.ts", "old": "SQS_VISIBILITY_TIMEOUT_S: '5'", "new": "SQS_VISIBILITY_TIMEOUT_S: '30'", "tests": ["test/integration/suite-setup.test.ts"]},
-  {"id": "cluster-entry-check-skipped", "file": "test/support/cluster.ts", "old": "  await assertEntryExists(entry);\n  const ports", "new": "  const ports", "tests": ["test/support/cluster.test.ts"]}
+  {"id": "cluster-entry-check-skipped", "file": "test/support/cluster.ts", "old": "  await assertEntryExists(entry);\n  const ports", "new": "  const ports", "tests": ["test/support/cluster.test.ts"]},
+  {"id": "caps-has-capability-ignores-all", "file": "test/support/caps.ts", "old": "return enabled.includes('all') || enabled.includes(cap);", "new": "return enabled.includes(cap);", "tests": ["test/support/caps.test.ts"]},
+  {"id": "caps-has-capability-ignores-name", "file": "test/support/caps.ts", "old": "return enabled.includes('all') || enabled.includes(cap);", "new": "return enabled.includes('all');", "tests": ["test/support/caps.test.ts"]},
+  {"id": "caps-has-capability-always", "file": "test/support/caps.ts", "old": "return enabled.includes('all') || enabled.includes(cap);", "new": "return true;", "tests": ["test/support/caps.test.ts"]},
+  {"id": "cluster-exited-never", "file": "test/support/cluster.ts", "old": "exited: () => (isDead(s.proc) ? Promise.resolve(exitInfo(s)) : null),", "new": "exited: () => null,", "tests": ["test/support/cluster.test.ts"]},
+  {"id": "cluster-exited-always", "file": "test/support/cluster.ts", "old": "exited: () => (isDead(s.proc) ? Promise.resolve(exitInfo(s)) : null),", "new": "exited: () => Promise.resolve(exitInfo(s)),", "tests": ["test/support/cluster.test.ts"]},
+  {"id": "cluster-exited-wrong-info", "file": "test/support/cluster.ts", "old": "Promise.resolve(exitInfo(s)) : null", "new": "Promise.resolve({ exitCode: 0, signalCode: null }) : null", "tests": ["test/support/cluster.test.ts"]},
+  {"id": "setup-suite-env-missing", "file": "test/concurrency/_setup.ts", "old": "queues, cluster, entry, env, stop: () => unwind(false)", "new": "queues, cluster, entry, stop: () => unwind(false)", "tests": ["test/integration/suite-setup.test.ts"]},
+  {"id": "setup-suite-entry-missing", "file": "test/concurrency/_setup.ts", "old": "queues, cluster, entry, env, stop: () => unwind(false)", "new": "queues, cluster, env, stop: () => unwind(false)", "tests": ["test/integration/suite-setup.test.ts"]}
 ]

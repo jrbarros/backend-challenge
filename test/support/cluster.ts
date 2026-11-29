@@ -10,6 +10,7 @@ export interface Instance {
   pid: number; // follows restarts
   kill(signal?: 'SIGTERM' | 'SIGKILL'): Promise<{ exitCode: number | null; signalCode: string | null }>;
   restart(): Promise<void>;
+  exited(): Promise<{ exitCode: number | null; signalCode: string | null }> | null; // null while the process lives
   logs(): string;
 }
 export interface Cluster {
@@ -156,6 +157,7 @@ export async function startCluster(opts: ClusterOptions): Promise<Cluster> {
       spawn(s);
       await waitReady(s);
     },
+    exited: () => (isDead(s.proc) ? Promise.resolve(exitInfo(s)) : null),
     logs: () => s.log,
   }));
 

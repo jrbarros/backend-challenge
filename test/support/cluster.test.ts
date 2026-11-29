@@ -143,6 +143,18 @@ test('restart replaces a process that is still running', async () => {
   expect(await get(i, '/health/live')).toMatchObject({ pid: i.pid });
 });
 
+test('exited() is null while the process lives and resolves with how it died when it dies on its own', async () => {
+  const c = await start({ n: 2 });
+  const [a, b] = c.instances as [Instance, Instance];
+  expect(a.exited()).toBeNull();
+  await fetch(`${a.baseUrl}/exit?code=7`);
+  expect(await pollUntil(() => a.exited(), { timeoutMs: 3_000, intervalMs: 10, description: 'the instance to exit' })).toEqual({ exitCode: 7, signalCode: null });
+  await fetch(`${b.baseUrl}/selfkill`).catch(() => undefined); // it dies before it answers
+  expect(await pollUntil(() => b.exited(), { timeoutMs: 3_000, intervalMs: 10, description: 'the instance to be killed' })).toEqual({ exitCode: null, signalCode: 'SIGKILL' });
+  await a.restart();
+  expect(a.exited()).toBeNull(); // the new process is alive
+});
+
 test('SIGTERM on the fixture exits 0, and it is the default signal', async () => {
   const c = await start({ n: 2 });
   expect(await c.instances[0]!.kill('SIGTERM')).toEqual({ exitCode: 0, signalCode: null });

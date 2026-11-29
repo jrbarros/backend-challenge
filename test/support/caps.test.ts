@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { type Capability, needs, skippedByCapability } from './caps';
+import { type Capability, hasCapability, needs, skippedByCapability } from './caps';
 
 const saved = process.env.CAPS;
 afterEach(() => {
@@ -53,4 +53,24 @@ test('skippedByCapability() hands out a copy', () => {
   const pool = skips('pool');
   copy.set('pool', 999);
   expect(skips('pool')).toBe(pool);
+});
+
+test('hasCapability() says whether one capability is enabled, for a spec that checks one thing more when it can', () => {
+  delete process.env.CAPS;
+  expect(hasCapability('metrics')).toBe(false);
+  process.env.CAPS = 'submit, metrics';
+  expect(hasCapability('metrics')).toBe(true);
+  expect(hasCapability('submit')).toBe(true);
+  expect(hasCapability('pool')).toBe(false);
+  process.env.CAPS = 'all';
+  expect(hasCapability('pool')).toBe(true);
+});
+
+test('hasCapability() refuses an unknown name in CAPS and does not count a skip', () => {
+  process.env.CAPS = 'submit';
+  const before = skips('pool');
+  expect(hasCapability('pool')).toBe(false);
+  expect(skips('pool')).toBe(before);
+  process.env.CAPS = 'submti';
+  expect(() => hasCapability('pool')).toThrow(/unknown capability in CAPS: submti/);
 });

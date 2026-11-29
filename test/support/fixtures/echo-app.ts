@@ -1,7 +1,7 @@
 // Stand-in for the app in the cluster tests: it answers GET /health/live like the real one and exits 0 on SIGTERM.
 // ECHO_MODE makes it misbehave: silent (alive, never listens), crash (exits 3 at once), stubborn (ignores SIGTERM),
 // chatty (prints more than the log buffer holds before it listens), liar (answers /health/live with another instanceId),
-// selfkill (dies by SIGKILL at once).
+// selfkill (dies by SIGKILL at once). GET /exit?code=N and GET /selfkill make a healthy instance die on its own.
 const mode = process.env.ECHO_MODE;
 const id = process.env.INSTANCE_ID;
 console.log(`echo-app ${id} pid=${process.pid} mode=${mode ?? 'normal'}`);
@@ -28,6 +28,8 @@ if (mode === 'silent') {
       const path = new URL(req.url).pathname;
       if (path === '/health/live') return Response.json({ status: 'ok', instanceId: mode === 'liar' ? 'someone-else' : id, pid: process.pid });
       if (path === '/env') return Response.json(process.env);
+      if (path === '/exit') setTimeout(() => process.exit(Number(new URL(req.url).searchParams.get('code'))), 10);
+      if (path === '/selfkill') process.kill(process.pid, 'SIGKILL');
       return new Response('not found', { status: 404 });
     },
   });

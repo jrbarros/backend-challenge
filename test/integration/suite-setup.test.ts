@@ -37,6 +37,8 @@ test('bootSuite starts a database, a queue set and three app processes wired to 
   let stopped = false;
   try {
     expect(suite.apis).toHaveLength(3);
+    expect(suite.entry).toBe(ECHO);
+    expect(suite.env).toMatchObject({ DATABASE_URL: suite.db.url, SQS_COMMAND_QUEUE_URL: suite.queues.commands, PROBE: 'yes', OUTBOX_POLL_MS: '5' }); // what a spec needs to start another instance
     expect(suite.cluster.instances).toHaveLength(3);
     suite.cluster.assertDistinctProcesses();
     for (const [i, api] of suite.apis.entries()) expect(await api.health('live')).toMatchObject({ status: 200, body: { instanceId: `instance-${i + 1}` } });
