@@ -143,3 +143,26 @@ export async function seedWalletWithBet(url: string): Promise<{ wallet: WalletRo
     return { wallet, opening, bet, openingEntry, betEntry };
   });
 }
+
+export interface OutboxRow {
+  id: string;
+  aggregateId: string;
+  eventType: string;
+  payload: unknown;
+  attempts: number;
+  publishedAt: string | null;
+  failedAt: string | null;
+}
+export const outboxRow = (o: Partial<OutboxRow> = {}): OutboxRow => {
+  const id = o.id ?? uuid();
+  return { id, aggregateId: uuid(), eventType: 'WalletBalanceChanged', payload: { eventId: id, version: 1 }, attempts: 0, publishedAt: null, failedAt: null, ...o };
+};
+export async function insertOutbox(sql: SqlClient, o: Partial<OutboxRow> = {}): Promise<OutboxRow> {
+  const r = outboxRow(o);
+  await sql.query('insert into outbox_messages (id, aggregate_id, event_type, payload, attempts, published_at, failed_at) values ($1, $2, $3, $4::jsonb, $5, $6, $7)', [
+    r.id, r.aggregateId, r.eventType, JSON.stringify(r.payload), r.attempts, r.publishedAt, r.failedAt,
+  ]);
+  return r;
+}
+export const insertInbox = (sql: SqlClient, consumer: string, messageId: string, hash = HASH): Promise<unknown[]> =>
+  sql.query('insert into inbox_messages (consumer_name, message_id, payload_hash) values ($1, $2, $3)', [consumer, messageId, hash]);
