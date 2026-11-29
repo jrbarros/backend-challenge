@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "bun test --timeout 30000",
-    "test:unit": "bun test --timeout 30000 test/support",
+    "test:unit": "bun test --timeout 30000 test/support test/load/lib",
     "test:integration": "bun test --timeout 30000 test/integration",
     "test:concurrency": "bun test --timeout 60000 test/concurrency",
     "test:chaos": "bun test --timeout 120000 test/chaos",
