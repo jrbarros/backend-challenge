@@ -1,6 +1,7 @@
 // The application as a process (plan 4, task 6): it boots by roles, answers liveness and readiness, survives Postgres being down at the start,
 // refuses a configuration that is wrong, and stops on SIGTERM.
 import { afterAll, expect } from 'bun:test';
+import { connect } from 'node:net';
 import { type Cluster, startCluster } from '../../support/cluster';
 import { needs } from '../../support/caps';
 import { ApiClient } from '../../support/api-client';
@@ -91,3 +92,38 @@ needs('health')('the correlation id of the request is echoed in the answer, and 
   expect((await fetch(url, { headers: { 'x-correlation-id': 'from-the-caller' } })).headers.get('x-correlation-id')).toBe('from-the-caller');
   expect((await fetch(url)).headers.get('x-correlation-id')).toMatch(/^[0-9a-f-]{36}$/);
 });
+
+// An idle keep-alive connection, and when the server closes it. Seen from a raw socket: one request, then nothing, and the time until the
+// server ends the connection (or the wait runs out).
+function idleUntilClosed(port: number, waitMs: number): Promise<number | 'still open'> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    let answeredAt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = (value: number | 'still open') => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(value);
+    };
+    socket.once('connect', () => socket.write('GET /health/live HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\n'));
+    socket.once('data', () => {
+      answeredAt = performance.now(); // the answer: the connection is idle from here
+      timer = setTimeout(() => done('still open'), waitMs);
+    });
+    socket.once('close', () => (answeredAt ? done(performance.now() - answeredAt) : reject(new Error('closed before it answered'))));
+    socket.once('error', reject);
+  });
+}
+
+// Found by the load bench in containers: two requests in 67 580 were reset. The runtime closes a connection that was idle for five seconds
+// (Node's default, which Bun follows since 1.4), and a client that picks that connection up at that instant gets a reset instead of an
+// answer. A load balancer keeps its idle connections for sixty seconds: the server has to keep them longer than whoever is in front of it.
+needs('health')('an idle connection is kept for as long as the configuration says: a minute and five seconds unless told otherwise, never the five seconds of the runtime', async () => {
+  const kept = await suite();
+  expect(await idleUntilClosed(kept.cluster.instances[0]!.port, 6_500)).toBe('still open');
+  const short = await suite({ env: { HTTP_KEEP_ALIVE_TIMEOUT_MS: '1000' } });
+  const closedAfter = await idleUntilClosed(short.cluster.instances[0]!.port, 4_000);
+  expect(closedAfter).not.toBe('still open');
+  expect(closedAfter as number).toBeGreaterThanOrEqual(900);
+  expect(closedAfter as number).toBeLessThan(3_000);
+}, 30_000);

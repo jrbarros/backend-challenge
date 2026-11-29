@@ -39,6 +39,7 @@ export interface Timings {
   messageMaxFailures: number;
   consumerConcurrency: number; // receive loops of the consumer in one instance
   shutdownGraceMs: number;
+  httpKeepAliveMs: number; // how long an idle HTTP connection is kept
   outboxClaimBatch: number; // events a publisher claims at once
   outboxBatchPerAggregate: number; // events of one aggregate in one SendMessageBatch (SQS takes ten)
   outboxParallelism: number; // calls of SendMessageBatch of different aggregates at once
@@ -93,6 +94,7 @@ const TIMINGS: [Exclude<keyof Timings, 'outboxRequestTimeoutMs'>, string, number
   ['messageMaxFailures', 'MESSAGE_MAX_FAILURES', 8, 'failures of its own a message may have before it goes to the dead letters'],
   ['consumerConcurrency', 'CONSUMER_CONCURRENCY', 10, 'receive loops of the consumer in one instance'],
   ['shutdownGraceMs', 'SHUTDOWN_GRACE_MS', 20_000, 'the time a stopping instance has before it exits 1'],
+  ['httpKeepAliveMs', 'HTTP_KEEP_ALIVE_TIMEOUT_MS', 65_000, 'how long an idle HTTP connection is kept: longer than the load balancer in front keeps its own'],
   ['outboxClaimBatch', 'OUTBOX_CLAIM_BATCH', 100, 'events a publisher claims at once'],
   ['outboxBatchPerAggregate', 'OUTBOX_BATCH_PER_AGGREGATE', 10, 'events of one wallet in one `SendMessageBatch` (SQS takes ten)'],
   ['outboxParallelism', 'OUTBOX_PARALLELISM', 5, 'calls of `SendMessageBatch` at the same time'],

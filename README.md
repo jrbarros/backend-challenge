@@ -156,6 +156,7 @@ Everything is an environment variable, read and checked once at the start: a wro
 | `MESSAGE_MAX_FAILURES` | 8 | failures of its own a message may have before it goes to the dead letters |
 | `CONSUMER_CONCURRENCY` | 10 | receive loops of the consumer in one instance |
 | `SHUTDOWN_GRACE_MS` | 20000 | the time a stopping instance has before it exits 1 |
+| `HTTP_KEEP_ALIVE_TIMEOUT_MS` | 65000 | how long an idle HTTP connection is kept: longer than the load balancer in front keeps its own |
 | `OUTBOX_CLAIM_BATCH` | 100 | events a publisher claims at once |
 | `OUTBOX_BATCH_PER_AGGREGATE` | 10 | events of one wallet in one `SendMessageBatch` (SQS takes ten) |
 | `OUTBOX_PARALLELISM` | 5 | calls of `SendMessageBatch` at the same time |

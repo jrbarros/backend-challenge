@@ -173,6 +173,11 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
   }
 
   const app = await NestFactory.create(AppModule.forServices(services), { logger: false });
+  // An idle connection is kept longer than whoever is in front keeps its own (a load balancer: sixty seconds is the usual). A server that
+  // closes first resets the request that was just being sent on that connection, and the runtime closes after five seconds unless told.
+  const httpServer = app.getHttpServer() as { keepAliveTimeout: number; headersTimeout: number };
+  httpServer.keepAliveTimeout = t.httpKeepAliveMs;
+  httpServer.headersTimeout = t.httpKeepAliveMs + 1_000; // the time to send the headers of a request must not be the shorter of the two
   app.useGlobalFilters(new ProblemFilter());
   // latency by the pattern of the route that answered (`/wallets/:id`), never by the path that was asked: the paths are unbounded, a label is not
   app.use((req: Request, res: Response, next: NextFunction) => {
