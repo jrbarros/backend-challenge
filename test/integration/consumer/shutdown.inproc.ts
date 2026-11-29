@@ -1,3 +1,4 @@
+// A *.inproc.ts file: it runs apps with the consumer role in the test process, so `bun run test:inproc` runs it, in a process of its own (see _app.ts).
 // A consumer that is told to stop (plan 5, task 6): it receives nothing more, finishes what it has begun, and gives back at once what it
 // received and did not begin, so that the instance that stays applies it without waiting for a visibility timeout.
 import { expect } from 'bun:test';

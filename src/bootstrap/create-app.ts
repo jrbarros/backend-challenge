@@ -107,9 +107,11 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     }),
   };
 
+  const sqsClients: { destroy(): void }[] = []; // closed when the consumer stops: an idle socket of a client nobody uses any more stays open and counts
   if (config.roles.has('consumer')) {
     const sqs = createSqsClient(config);
     const probe = createSqsClient(config, { health: true });
+    sqsClients.push(sqs, probe);
     const queueUrl = config.sqs.commandQueueUrl!;
     // one attempt and one second, and it only asks: a queue that is not there is `down`, never created
     health.register('sqs:transactions', async () => {
@@ -140,7 +142,17 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     next();
   });
   const stoppers: Stopper[] = [
-    ...(services.consumer ? [{ name: 'consumer', stop: () => services.consumer!.stop() }] : []),
+    ...(services.consumer
+      ? [
+          {
+            name: 'consumer',
+            async stop() {
+              await services.consumer!.stop();
+              for (const client of sqsClients) client.destroy();
+            },
+          },
+        ]
+      : []),
     {
       name: 'http',
       async stop() {

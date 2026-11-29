@@ -1,3 +1,4 @@
+// A *.inproc.ts file: it runs apps with the consumer role in the test process, so `bun run test:inproc` runs it, in a process of its own (see _app.ts).
 // The consumer of the commands queue, in this process against a real Postgres and the real queues of LocalStack (plan 5, task 4): groups in
 // parallel, a group in order, ack only after the commit, the four ways a message can end, and a receive that fails does not spin.
 import { expect } from 'bun:test';

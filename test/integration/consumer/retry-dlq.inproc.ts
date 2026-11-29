@@ -1,3 +1,4 @@
+// A *.inproc.ts file: it runs apps with the consumer role in the test process, so `bun run test:inproc` runs it, in a process of its own (see _app.ts).
 // How a message that failed ends (plan 5, task 5): the failures are real ones, made with objects of the database and of the network, never with a
 // switch in the code. An unknown failure is counted and, at the limit, dead-lettered without a FAILED row; what the world did (a lock held, a
 // database that went away, a handler that hung) is never counted against the message; the dead letters are written before the origin is deleted.
