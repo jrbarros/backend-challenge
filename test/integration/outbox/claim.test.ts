@@ -1,13 +1,13 @@
 // The claim of the publisher in SQL (plan 6, task 1): one statement in autocommit that takes the contiguous pending prefix of each aggregate,
 // stamps it with a lease, and lets the publisher mark, retry or fail what it sent. Real Postgres, as the runtime role.
 import { expect } from 'bun:test';
-import { CLAIM_SQL, OutboxClaimRepository } from '../../../src/modules/messaging/infrastructure/outbox-claim.repository';
+import { CLAIM_SQL, claimParams, OutboxClaimRepository } from '../../../src/modules/messaging/infrastructure/outbox-claim.repository';
 import { useAppDb } from '../../support/app-db';
 import { uuid } from '../../support/builders';
 import { needs } from '../../support/caps';
 import { pollUntil } from '../../support/poll';
 import type { SqlClient } from '../../support/sql';
-import { withClient } from '../schema/_rows';
+import { rolledBack, withClient } from '../schema/_rows';
 
 const app = useAppDb();
 const LEASE = 30_000;
@@ -175,10 +175,14 @@ needs('schema')('the claim never takes an event of a transaction that has not co
 });
 
 // The indexes a statement's plan reads, by name: what the two tests below hold the claim to.
-async function indexesOfClaim(owner: SqlClient): Promise<string[]> {
+// The statement of a claim with its parameters written in, for EXPLAIN.
+function claimStatement(): string {
   let at = 0;
-  const literals = ['100', '10', '100', `'${uuid()}'`, '30000'];
-  const [explained] = await owner.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(`explain (format json) ${CLAIM_SQL.replace(/\?/g, () => literals[at++]!)}`);
+  const literals = claimParams(claimOf()).map((value) => (typeof value === 'number' ? String(value) : `'${value}'`));
+  return CLAIM_SQL.replace(/\?/g, () => literals[at++]!);
+}
+async function indexesOfClaim(owner: SqlClient): Promise<string[]> {
+  const [explained] = await owner.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(`explain (format json) ${claimStatement()}`);
   const names: string[] = [];
   const walk = (node: PlanNode) => {
     if (node['Node Type'] === 'Seq Scan') names.push(`seq scan of ${node['Relation Name']}`);
@@ -192,10 +196,27 @@ interface PlanNode {
   'Node Type': string;
   'Relation Name'?: string;
   'Index Name'?: string;
+  'Actual Rows'?: number;
+  'Actual Loops'?: number;
+  'Rows Removed by Filter'?: number;
   Plans?: PlanNode[];
 }
-// The walk in seq order that finds the heads, once; the head of each wallet and its next events through the index by wallet; the rows to mark by id.
-const PINNED = ['ix_outbox_pending', 'ix_outbox_pending', 'ix_outbox_pending_seq', 'outbox_messages_pkey'];
+// What a claim reads of the table, in rows: every scan of outbox_messages in its plan, what it gave and what its filter threw away, each time it
+// ran. The claim is executed for the count, in a transaction that is rolled back: it leases nothing.
+const rowsReadByClaim = (url: string): Promise<number> =>
+  rolledBack(url, async (client) => {
+    const { rows } = await client.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(`explain (analyze, format json) ${claimStatement()}`);
+    let read = 0;
+    const walk = (node: PlanNode) => {
+      if (node['Relation Name'] === 'outbox_messages') read += ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)) * (node['Actual Loops'] ?? 1);
+      for (const child of node.Plans ?? []) walk(child);
+    };
+    walk(rows[0]!['QUERY PLAN'][0]!.Plan);
+    return read;
+  });
+// The oldest events through the index by seq, once. Through the index by wallet: the first wallet with something pending and each next one (the
+// loose scan), whether an old event is the first of its wallet, and the next events of each head. By id: the heads to lock and the rows to lease.
+const PINNED = ['ix_outbox_pending', 'ix_outbox_pending', 'ix_outbox_pending', 'ix_outbox_pending', 'ix_outbox_pending_seq', 'outbox_messages_pkey', 'outbox_messages_pkey'];
 
 // Found by the load run: a claim took longer the deeper the backlog was, because it sorted every pending event of the wallets it picked.
 needs('schema')('the claim reads of each wallet only what it may take: with 20 000 pending events of one wallet it takes ten of them, through the index by wallet', async () => {
@@ -226,3 +247,51 @@ needs('schema')('the plan of a claim does not follow the statistics: taken when 
     await owner.query('alter table outbox_messages reset (autovacuum_enabled)');
   }
 }, 120_000);
+
+// Found by the sixth load run: once the outbox was behind it never caught up. The walk that finds the heads stopped only when it had the hundred
+// heads a claim wants. With fewer wallets than that able to give one it read every pending event, on every claim (221 ms against 100 000
+// pending events of 50 wallets), and that is the usual state of a backlog: few wallets with many events each, most heads leased by the other
+// publishers, or every head waiting while the queue is out. The deeper the backlog, the slower it was drained.
+const BOUND = 6_000; // rows: what a claim of a hundred events may read, whatever is pending (the unbounded walk read more than 20 000 here)
+needs('schema')('what a claim reads does not grow with the backlog: 20 000 pending events of 50 wallets', async () => {
+  const { repo, owner, url } = await fresh();
+  await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select gen_random_uuid(), md5((g % 50)::text)::uuid, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 20000) g`);
+  await owner.query('analyze outbox_messages');
+  expect(await rowsReadByClaim(url)).toBeLessThan(BOUND);
+  const claimed = await repo.claim(claimOf());
+  expect([claimed.length, new Set(claimed.map((e) => e.aggregateId)).size]).toEqual([100, 50]); // the two oldest events of every wallet
+}, 60_000);
+
+needs('schema')('what a claim reads does not grow with the backlog: every head waiting for its next attempt, as when the queue is out', async () => {
+  const { repo, owner, url } = await fresh();
+  await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select gen_random_uuid(), md5((g % 500)::text)::uuid, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 20000) g`);
+  await owner.query(`update outbox_messages set next_attempt_at = now() + interval '1 hour'`);
+  await owner.query('analyze outbox_messages');
+  expect(await rowsReadByClaim(url)).toBeLessThan(BOUND);
+  expect(await repo.claim(claimOf())).toEqual([]);
+}, 60_000);
+
+needs('schema')('what a claim reads does not grow with the backlog: most heads leased by other publishers', async () => {
+  const { repo, owner, url } = await fresh();
+  await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select gen_random_uuid(), md5((g % 200)::text)::uuid, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 20000) g`);
+  await owner.query(
+    `update outbox_messages set lease_token = gen_random_uuid(), locked_until = now() + interval '1 hour' where seq in (select min(seq) from outbox_messages group by aggregate_id order by 1 limit 150)`,
+  );
+  await owner.query('analyze outbox_messages');
+  expect(await rowsReadByClaim(url)).toBeLessThan(BOUND);
+  const claimed = await repo.claim(claimOf());
+  expect([claimed.length, new Set(claimed.map((e) => e.aggregateId)).size]).toEqual([100, 50]); // of the fifty wallets nobody holds
+}, 60_000);
+
+// The bound is on what a claim looks at, never on who is served: the oldest events are always looked at, so no wallet is left behind however many
+// wait (here more wallets than a claim looks at in either of its two ways).
+needs('schema')('with more wallets waiting than a claim looks at, the oldest events still go first', async () => {
+  const { repo, owner } = await fresh();
+  await owner.query(`insert into outbox_messages (id, aggregate_id, event_type, payload) select md5('event' || g)::uuid, md5('wallet' || g)::uuid, 'WalletBalanceChanged', jsonb_build_object('n', g) from generate_series(1, 2500) g order by g`);
+  const oldest = (await owner.query<{ id: string }>('select id from outbox_messages order by seq limit 100')).map((r) => r.id);
+  const claimed = await repo.claim(claimOf());
+  expect(idsOf(claimed).sort()).toEqual([...oldest].sort());
+  expect(await repo.markPublished(idsOf(claimed))).toBe(100);
+  const next = (await owner.query<{ id: string }>('select id from outbox_messages where published_at is null order by seq limit 100')).map((r) => r.id);
+  expect(idsOf(await repo.claim(claimOf())).sort()).toEqual([...next].sort());
+}, 60_000);
