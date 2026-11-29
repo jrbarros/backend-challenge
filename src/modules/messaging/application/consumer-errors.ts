@@ -8,6 +8,14 @@ import { toAppError, type ErrorCode } from '../../../shared/errors';
 
 export type ErrorClass = 'BUSINESS' | 'PERMANENT' | 'TRANSIENT' | 'UNKNOWN';
 
+// A handler that did not finish in time. It may still commit later; the redelivery of the message is then a duplicate, answered by the inbox.
+export class HandlerTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`the handler did not finish in ${timeoutMs} ms`);
+    this.name = 'HandlerTimeoutError';
+  }
+}
+
 export const ERROR_CLASS: Record<ErrorCode, ErrorClass> = {
   WALLET_NOT_FOUND: 'BUSINESS',
   INVALID_PAYLOAD: 'PERMANENT',
@@ -32,6 +40,7 @@ export const ERROR_CLASS: Record<ErrorCode, ErrorClass> = {
 
 // Anything that was thrown, seen as the service sees it (a DbError becomes its AppError, a thing nobody mapped becomes INTERNAL_ERROR).
 export function classifyConsumerError(error: unknown): { class: ErrorClass; errorCode: string } {
+  if (error instanceof HandlerTimeoutError) return { class: 'TRANSIENT', errorCode: 'HANDLER_TIMEOUT' };
   const app = toAppError(error);
   return { class: ERROR_CLASS[app.code], errorCode: app.code };
 }

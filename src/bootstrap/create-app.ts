@@ -13,6 +13,7 @@ import { AppMetrics } from '../modules/observability/metrics';
 import { CommandConsumer } from '../modules/messaging/application/command-consumer';
 import { DeadLetter } from '../modules/messaging/application/dead-letter';
 import { createSqsClient } from '../modules/messaging/application/sqs-client';
+import { MessageFailuresRepository } from '../modules/messaging/infrastructure/message-failures.repository';
 import { InboxRepository } from '../modules/messaging/infrastructure/inbox.repository';
 import { OutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
 import { CreateWallet } from '../modules/wallet/application/create-wallet';
@@ -105,7 +106,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
 
   if (config.roles.has('consumer')) {
     const sqs = createSqsClient(config);
-    services.consumer = new CommandConsumer({ config, sqs, useCase: services.processWager, breaker, faults, metrics, deadLetter: new DeadLetter(sqs, config.sqs.dlqUrl!) });
+    services.consumer = new CommandConsumer({ config, sqs, useCase: services.processWager, breaker, faults, metrics, deadLetter: new DeadLetter(sqs, config.sqs.dlqUrl!), db, failures: new MessageFailuresRepository() });
   }
 
   const app = await NestFactory.create(AppModule.forServices(services), { logger: false });

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { DbError } from '../../../database/db-error';
 import { AppError, ERROR_CATALOG, type ErrorCode } from '../../../shared/errors';
 import { InjectedFault } from '../../../shared/fault-injector';
-import { classifyConsumerError, ERROR_CLASS } from './consumer-errors';
+import { classifyConsumerError, ERROR_CLASS, HandlerTimeoutError } from './consumer-errors';
 
 // What the consumer does with a failure depends on what the failure says about the message (DESIGN 6.7). One row per code of the catalog.
 const ROWS: [ErrorCode, 'BUSINESS' | 'PERMANENT' | 'TRANSIENT' | 'UNKNOWN'][] = [
@@ -50,4 +50,8 @@ test('anything that is not ours is unknown: a hook that failed on purpose, a Typ
   for (const error of [new InjectedFault('fail_before_commit'), new TypeError('x is not a function'), 'boom', undefined, null]) {
     expect(classifyConsumerError(error)).toEqual({ class: 'UNKNOWN', errorCode: 'INTERNAL_ERROR' });
   }
+});
+
+test('a handler that ran out of time is transient with its own code: it may still commit, and then the redelivery is a duplicate', () => {
+  expect(classifyConsumerError(new HandlerTimeoutError(15_000))).toEqual({ class: 'TRANSIENT', errorCode: 'HANDLER_TIMEOUT' });
 });

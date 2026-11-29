@@ -1,65 +1,15 @@
 // The consumer of the commands queue, in this process against a real Postgres and the real queues of LocalStack (plan 5, task 4): groups in
 // parallel, a group in order, ack only after the commit, the four ways a message can end, and a receive that fails does not spin.
-import { ChangeMessageVisibilityCommand, DeleteMessageCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { afterAll, expect } from 'bun:test';
-import { type CreatedApp, createApp } from '../../../src/bootstrap/create-app';
-import { loadConfig } from '../../../src/config/config';
-import { Money } from '../../../src/shared/domain/money';
-import { appUrl } from '../../support/app-role';
-import { type SubmitBody, range, uuid, wagerBody, wagerMessage } from '../../support/builders';
+import { expect } from 'bun:test';
+import { type CreatedApp } from '../../../src/bootstrap/create-app';
+import { type SubmitBody, range, uuid, wagerBody } from '../../support/builders';
 import { needs } from '../../support/caps';
-import { TEST_SQS_PORT } from '../../support/compose-wait';
-import { entries } from '../../support/db-queries';
 import { pollUntil } from '../../support/poll';
 import { holdRowLock } from '../../support/sql';
-import { createQueues, queueDepth, type QueueSet, sendWagerMessage, waitForEmptyQueue } from '../../support/sqs-harness';
-import { FAST_TIMINGS } from '../../concurrency/_setup';
-import { useSchemaDb } from '../schema/_db';
+import { queueDepth, waitForEmptyQueue } from '../../support/sqs-harness';
+import { bet, debits, inboxCount, send, takeDeadLetters, useConsumer, wallet } from './_app';
 
-const schema = useSchemaDb();
-const apps: CreatedApp[] = [];
-afterAll(async () => {
-  await Promise.all(apps.map((app) => app.close().catch(() => undefined))); // each waits for its long polls to end: together, not one after the other
-}, 20_000);
-
-const sqs = new SQSClient({ region: 'us-east-1', endpoint: `http://127.0.0.1:${TEST_SQS_PORT}`, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
-
-// One instance with the consumer role and nothing else, on queues of its own.
-async function boot(env: Record<string, string> = {}) {
-  const s = await schema();
-  const queues = await createQueues(`c-${uuid().slice(-12)}`);
-  const config = loadConfig({
-    NODE_ENV: 'test', LOG_LEVEL: 'silent', INSTANCE_ID: 'consumer-test', APP_ROLES: 'consumer', DATABASE_URL: appUrl(s.url),
-    AWS_ENDPOINT_URL: `http://127.0.0.1:${TEST_SQS_PORT}`, AWS_REGION: 'us-east-1', SQS_COMMAND_QUEUE_URL: queues.commands, SQS_DLQ_URL: queues.dlq, SQS_EVENTS_QUEUE_URL: queues.events,
-    ...FAST_TIMINGS, ...env,
-  });
-  const app = await createApp(config);
-  apps.push(app);
-  app.start();
-  return { app, queues, owner: s.owner, url: s.url };
-}
-async function wallet(app: CreatedApp, balance = '1000.00') {
-  const w = await app.services.createWallet.execute({ playerId: uuid(), initialBalance: Money.from({ amount: balance, currency: 'BRL' }) }, { correlationId: 'seed' });
-  return { id: w.id, playerId: w.playerId };
-}
-const send = (queues: QueueSet, body: SubmitBody, o: { messageId?: string; key?: string } = {}) => sendWagerMessage(queues, wagerMessage(body, { messageId: o.messageId ?? `msg-${uuid()}`, key: o.key }));
-const bet = (w: { id: string; playerId: string }, amount: string) => wagerBody({ wallet: w, kind: 'BET', amount });
-
-// Takes what is in the dead letters, with the attributes the consumer sets, and removes it.
-async function takeDeadLetters(queues: QueueSet, expected: number) {
-  const taken: { body: string; errorCode?: string; originalMessageId?: string; groupId?: string }[] = [];
-  await pollUntil(async () => {
-    const { Messages = [] } = await sqs.send(new ReceiveMessageCommand({ QueueUrl: queues.dlq, MaxNumberOfMessages: 10, WaitTimeSeconds: 1, VisibilityTimeout: 30, MessageAttributeNames: ['All'], MessageSystemAttributeNames: ['All'] }));
-    for (const m of Messages) {
-      taken.push({ body: m.Body!, errorCode: m.MessageAttributes?.errorCode?.StringValue, originalMessageId: m.MessageAttributes?.originalMessageId?.StringValue, groupId: m.Attributes?.MessageGroupId });
-      await sqs.send(new DeleteMessageCommand({ QueueUrl: queues.dlq, ReceiptHandle: m.ReceiptHandle! }));
-    }
-    return taken.length >= expected;
-  }, { timeoutMs: 20_000, intervalMs: 100, description: `${expected} dead letters` });
-  return taken;
-}
-const inboxCount = async (owner: { query: (sql: string, params?: unknown[]) => Promise<any[]> }, messageId: string) => (await owner.query('select 1 from inbox_messages where message_id = $1', [messageId])).length;
-const debits = async (owner: Awaited<ReturnType<typeof boot>>['owner'], walletId: string) => (await entries(owner, walletId, 'DEBIT')).map((e) => e.amount);
+const boot = useConsumer();
 
 needs('consumer')('one command is applied, its message deleted, and the effect and the inbox row are there', async () => {
   const { app, queues, owner } = await boot();

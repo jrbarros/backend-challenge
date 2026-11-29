@@ -6,18 +6,23 @@
 //   applied or answered   DeleteMessage, after the commit (the hook crash_after_commit_before_ack sits between the two)
 //   business answer       DeleteMessage
 //   permanent             SendMessage to the dead letters, then DeleteMessage; if the send fails the origin stays and comes back
-//   transient or unknown  ChangeMessageVisibility to a backoff, for this message and for every later message of its group in the batch (the
-//                         tail goes back with the head, so the group keeps its order); with the breaker open, visibility 0 for what is left
+//   transient             ChangeMessageVisibility to a backoff, for this message and for every later message of its group in the batch (the
+//                         tail goes back with the head, so the group keeps its order); with the breaker open, visibility 0 for what is left.
+//                         It is not counted: a lock, a busy wallet, a database that went away or a handler that hung say nothing about the message
+//   unknown               the same, but counted in message_failures; at MESSAGE_MAX_FAILURES the message is dead-lettered as TRANSIENT_EXHAUSTED,
+//                         and no FAILED row is written (that would pin its key at 500 and block a redrive after the fix)
 import { ChangeMessageVisibilityCommand, DeleteMessageCommand, type Message, ReceiveMessageCommand, type SQSClient } from '@aws-sdk/client-sqs';
 import type { Config } from '../../../config/config';
 import type { CircuitBreaker } from '../../../database/circuit-breaker';
+import type { Database } from '../../../database/database';
 import { transientBackoffSeconds } from '../../../shared/domain/retry-policy';
 import type { FaultInjector } from '../../../shared/fault-injector';
 import { log } from '../../../shared/logger';
+import type { MessageFailuresRepository } from '../infrastructure/message-failures.repository';
 import type { AppMetrics } from '../../observability/metrics';
 import type { ProcessWagerTransaction, SubmitResult } from '../../wagering/application/process-wager-transaction';
-import { parseCommandMessage } from './command-message';
-import { classifyConsumerError } from './consumer-errors';
+import { type CommandMessage, parseCommandMessage } from './command-message';
+import { classifyConsumerError, HandlerTimeoutError } from './consumer-errors';
 import type { DeadLetter } from './dead-letter';
 
 export const CONSUMER_NAME = 'wager-commands';
@@ -32,6 +37,8 @@ export interface ConsumerDeps {
   faults: FaultInjector;
   metrics: AppMetrics;
   deadLetter: DeadLetter;
+  db: Database; // for the counts of failures, which are written apart from the work of the message
+  failures: MessageFailuresRepository;
 }
 
 // A long poll that ends before a shutdown has to give up on it: the receive is never aborted (an aborted receive can hide delivered messages
@@ -142,21 +149,42 @@ export class CommandConsumer {
   }
 
   private async handleMessage(message: Message, tail: Message[]): Promise<'continue' | 'stop'> {
+    let command: CommandMessage;
+    try {
+      command = parseCommandMessage(message.Body ?? '');
+    } catch (error) {
+      return this.settleFailure(message, tail, error); // a body that cannot be read is permanent, and has no message id to count against
+    }
     let result: SubmitResult;
     try {
-      const { messageId, cmd, envelopeHash } = parseCommandMessage(message.Body ?? '');
-      result = await this.d.useCase.execute(cmd, { correlationId: messageId, source: { type: 'SQS', consumerName: CONSUMER_NAME, messageId, envelopeHash } });
+      result = await this.runHandler(command);
     } catch (error) {
-      return this.settleFailure(message, tail, error);
+      return this.settleFailure(message, tail, error, command.messageId);
     }
     this.d.faults.hit('crash_after_commit_before_ack'); // the commit is done and the message is not yet deleted: the redelivery is a duplicate
     this.d.metrics.consumerMessages.inc({ outcome: result.idempotentReplay ? 'duplicate' : result.status.toLowerCase() });
+    if (receiveCount(message) > 1) await this.forgetFailures(command.messageId); // it failed before and worked now: the count is of no use any more
     await this.ack(message);
     return 'continue';
   }
 
+  // The use case, with a limit of its own below the visibility of the message: past it the message goes back, and the handler, which may still
+  // commit, meets its own redelivery at the inbox.
+  private async runHandler({ messageId, cmd, envelopeHash }: CommandMessage): Promise<SubmitResult> {
+    const limitMs = this.d.config.timings.handlerTimeoutMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new HandlerTimeoutError(limitMs)), limitMs);
+    });
+    try {
+      return await Promise.race([this.d.useCase.execute(cmd, { correlationId: messageId, source: { type: 'SQS', consumerName: CONSUMER_NAME, messageId, envelopeHash } }), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // One place decides what a failure does to the message and to the rest of its group.
-  private async settleFailure(message: Message, tail: Message[], error: unknown): Promise<'continue' | 'stop'> {
+  private async settleFailure(message: Message, tail: Message[], error: unknown, messageId?: string): Promise<'continue' | 'stop'> {
     const { class: failureClass, errorCode } = classifyConsumerError(error);
     log.warn({ event: 'consumer_message_failed', messageId: message.MessageId, errorCode, attempt: receiveCount(message) });
     if (failureClass === 'BUSINESS') {
@@ -164,13 +192,41 @@ export class CommandConsumer {
       await this.ack(message);
       return 'continue';
     }
-    if (failureClass === 'PERMANENT') {
-      if (await this.deadLetter(message, errorCode)) return 'continue';
-      // the dead letters could not be written: the message stays, with its tail, and the whole group comes back later
+    // what the next delivery will wait: the receive count for what the world did, the count of failures for what nobody explained
+    let attempts = receiveCount(message);
+    if (failureClass === 'PERMANENT' && (await this.deadLetter(message, errorCode))) return 'continue';
+    // (the dead letters could not be written: the message stays, with its tail, and the whole group comes back later)
+    if (error instanceof HandlerTimeoutError) await this.d.breaker.probeNow(); // the database may be frozen: a failed probe opens the breaker
+    if (failureClass === 'UNKNOWN' && messageId !== undefined) {
+      const failures = await this.countFailure(messageId);
+      if (failures !== undefined) {
+        if (failures >= this.d.config.timings.messageMaxFailures && (await this.deadLetter(message, 'TRANSIENT_EXHAUSTED'))) {
+          await this.forgetFailures(messageId);
+          return 'continue';
+        }
+        attempts = failures;
+      }
     }
     if (this.d.breaker.state !== 'closed') await this.release([message, ...tail]);
-    else await this.giveBack([message, ...tail], transientBackoffSeconds(receiveCount(message)));
+    else await this.giveBack([message, ...tail], transientBackoffSeconds(attempts));
     return 'stop';
+  }
+
+  // The count is written in a transaction of its own; if the database cannot even take that, the failure is not the message's and is not counted.
+  private async countFailure(messageId: string): Promise<number | undefined> {
+    try {
+      return await this.d.failures.increment(this.d.db, CONSUMER_NAME, messageId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async forgetFailures(messageId: string): Promise<void> {
+    try {
+      await this.d.failures.clear(this.d.db, CONSUMER_NAME, messageId);
+    } catch {
+      log.warn({ event: 'consumer_failures_not_cleared', messageId }); // a row that stays is cleared by the next success, or ends with the message
+    }
   }
 
   // The dead letter first, the delete of the origin after: a failure between the two leaves a message that is sent again, never one that is lost.
