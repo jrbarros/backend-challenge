@@ -3,12 +3,14 @@
 // then they are accepted and have nothing to start.
 import { type DynamicModule, Module } from '@nestjs/common';
 import { HealthController } from '../modules/observability/health.controller';
+import { WageringController } from '../modules/wagering/http/wagering.controller';
+import { WalletController } from '../modules/wallet/http/wallet.controller';
 import { SERVICES, type Services } from './services';
 
 @Module({})
 export class AppModule {
   static forServices(services: Services): DynamicModule {
-    const controllers: DynamicModule['controllers'] = [HealthController];
+    const controllers: DynamicModule['controllers'] = [HealthController, ...(services.config.roles.has('http') ? [WalletController, WageringController] : [])];
     return { module: AppModule, controllers, providers: [{ provide: SERVICES, useValue: services }] };
   }
 }
