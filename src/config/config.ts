@@ -65,43 +65,64 @@ export interface Config {
 
 type Env = Record<string, string | undefined>;
 
-// [field, variable, default]: one line each, so the contract is a table that can be read against TEST-DESIGN.
-const TIMINGS: [Exclude<keyof Timings, 'outboxRequestTimeoutMs'>, string, number][] = [
-  ['pendingTtlMs', 'PENDING_TTL_MS', 3_600_000],
-  ['pendingBackoffBaseMs', 'PENDING_BACKOFF_BASE_MS', 1_000],
-  ['pendingBackoffCapMs', 'PENDING_BACKOFF_CAP_MS', 300_000],
-  ['pendingPollMs', 'PENDING_POLL_MS', 1_000],
-  ['recoveryGraceMs', 'RECOVERY_GRACE_MS', 600_000],
-  ['outboxLeaseMs', 'OUTBOX_LEASE_MS', 30_000],
-  ['outboxPollMs', 'OUTBOX_POLL_MS', 200],
-  ['sqsVisibilityTimeoutS', 'SQS_VISIBILITY_TIMEOUT_S', 30],
-  ['sqsLongPollS', 'SQS_LONG_POLL_S', 20],
-  ['handlerTimeoutMs', 'HANDLER_TIMEOUT_MS', 15_000],
-  ['breakerCooldownMinMs', 'BREAKER_COOLDOWN_MIN_MS', 1_000],
-  ['breakerCooldownMaxMs', 'BREAKER_COOLDOWN_MAX_MS', 30_000],
-  ['lockTimeoutMs', 'LOCK_TIMEOUT_MS', 2_000],
-  ['statementTimeoutMs', 'STATEMENT_TIMEOUT_MS', 5_000],
-  ['idleInTransactionTimeoutMs', 'IDLE_IN_TRANSACTION_TIMEOUT_MS', 15_000],
-  ['dbPoolMax', 'DB_POOL_MAX', 10],
-  ['dbAcquireTimeoutMs', 'DB_ACQUIRE_TIMEOUT_MS', 3_000],
-  ['walletMaxInFlight', 'WALLET_MAX_IN_FLIGHT', 1],
-  ['walletMaxQueue', 'WALLET_MAX_QUEUE', 200],
-  ['walletMaxWaitMs', 'WALLET_MAX_WAIT_MS', 5_000],
-  ['messageMaxFailures', 'MESSAGE_MAX_FAILURES', 8],
-  ['consumerConcurrency', 'CONSUMER_CONCURRENCY', 10],
-  ['shutdownGraceMs', 'SHUTDOWN_GRACE_MS', 20_000],
-  ['outboxClaimBatch', 'OUTBOX_CLAIM_BATCH', 100],
-  ['outboxBatchPerAggregate', 'OUTBOX_BATCH_PER_AGGREGATE', 10],
-  ['outboxParallelism', 'OUTBOX_PARALLELISM', 5],
-  ['outboxRetentionHours', 'OUTBOX_RETENTION_HOURS', 72],
-  ['inboxRetentionDays', 'INBOX_RETENTION_DAYS', 7],
-  ['purgeIntervalMs', 'PURGE_INTERVAL_MS', 60_000],
-  ['pendingLeaseMs', 'PENDING_LEASE_MS', 30_000],
-  ['pendingBatch', 'PENDING_BATCH', 20],
-  ['pendingConcurrency', 'PENDING_CONCURRENCY', 4],
+// [field, variable, default, what it is]: one line each, so the contract is a table that can be read against TEST-DESIGN, and the table of the
+// README is made from it (scripts/env-table.ts).
+const TIMINGS: [Exclude<keyof Timings, 'outboxRequestTimeoutMs'>, string, number, string][] = [
+  ['pendingTtlMs', 'PENDING_TTL_MS', 3_600_000, 'how long a transaction waits for its reference before it is rejected'],
+  ['pendingBackoffBaseMs', 'PENDING_BACKOFF_BASE_MS', 1_000, 'the first wait between two looks at a waiting transaction; it doubles with each look'],
+  ['pendingBackoffCapMs', 'PENDING_BACKOFF_CAP_MS', 300_000, 'the longest wait between two looks'],
+  ['pendingPollMs', 'PENDING_POLL_MS', 1_000, 'how often the worker asks for the waiting transactions that are due'],
+  ['recoveryGraceMs', 'RECOVERY_GRACE_MS', 600_000, 'what a deadline gets, at least, after the database was out'],
+  ['outboxLeaseMs', 'OUTBOX_LEASE_MS', 30_000, 'how long a publisher holds the events it claimed'],
+  ['outboxPollMs', 'OUTBOX_POLL_MS', 200, 'how often an idle publisher looks for events'],
+  ['sqsVisibilityTimeoutS', 'SQS_VISIBILITY_TIMEOUT_S', 30, 'the visibility timeout a message gets when its turn to be handled comes'],
+  ['sqsLongPollS', 'SQS_LONG_POLL_S', 20, 'how long a receive waits for messages (never more than half the shutdown grace)'],
+  ['handlerTimeoutMs', 'HANDLER_TIMEOUT_MS', 15_000, 'the time a message has to be handled before it is given back'],
+  ['breakerCooldownMinMs', 'BREAKER_COOLDOWN_MIN_MS', 1_000, 'the first wait before the breaker probes the database; it doubles with each failed probe'],
+  ['breakerCooldownMaxMs', 'BREAKER_COOLDOWN_MAX_MS', 30_000, 'the longest wait between two probes'],
+  ['lockTimeoutMs', 'LOCK_TIMEOUT_MS', 2_000, 'how long a transaction waits for a row lock (then 503 `LOCK_TIMEOUT`)'],
+  ['statementTimeoutMs', 'STATEMENT_TIMEOUT_MS', 5_000, 'the time limit of one statement, on the server'],
+  ['idleInTransactionTimeoutMs', 'IDLE_IN_TRANSACTION_TIMEOUT_MS', 15_000, 'how long the server keeps a transaction that says nothing'],
+  ['dbPoolMax', 'DB_POOL_MAX', 10, 'connections of one instance'],
+  ['dbAcquireTimeoutMs', 'DB_ACQUIRE_TIMEOUT_MS', 3_000, 'how long a request waits for a connection of the pool (then 503 `DEPENDENCY_UNAVAILABLE`)'],
+  ['walletMaxInFlight', 'WALLET_MAX_IN_FLIGHT', 1, 'transactions of one wallet that run at the same time in one instance'],
+  ['walletMaxQueue', 'WALLET_MAX_QUEUE', 200, 'requests of one wallet that may wait their turn in one instance'],
+  ['walletMaxWaitMs', 'WALLET_MAX_WAIT_MS', 5_000, 'how long a request waits its turn (then 503 `WALLET_BUSY`)'],
+  ['messageMaxFailures', 'MESSAGE_MAX_FAILURES', 8, 'failures of its own a message may have before it goes to the dead letters'],
+  ['consumerConcurrency', 'CONSUMER_CONCURRENCY', 10, 'receive loops of the consumer in one instance'],
+  ['shutdownGraceMs', 'SHUTDOWN_GRACE_MS', 20_000, 'the time a stopping instance has before it exits 1'],
+  ['outboxClaimBatch', 'OUTBOX_CLAIM_BATCH', 100, 'events a publisher claims at once'],
+  ['outboxBatchPerAggregate', 'OUTBOX_BATCH_PER_AGGREGATE', 10, 'events of one wallet in one `SendMessageBatch` (SQS takes ten)'],
+  ['outboxParallelism', 'OUTBOX_PARALLELISM', 5, 'calls of `SendMessageBatch` at the same time'],
+  ['outboxRetentionHours', 'OUTBOX_RETENTION_HOURS', 72, 'how long a published event is kept'],
+  ['inboxRetentionDays', 'INBOX_RETENTION_DAYS', 7, 'how long an inbox row and a failure count are kept'],
+  ['purgeIntervalMs', 'PURGE_INTERVAL_MS', 60_000, 'the time between two purges of old rows'],
+  ['pendingLeaseMs', 'PENDING_LEASE_MS', 30_000, 'how long a worker holds a waiting transaction it claimed'],
+  ['pendingBatch', 'PENDING_BATCH', 20, 'waiting transactions a worker claims at once'],
+  ['pendingConcurrency', 'PENDING_CONCURRENCY', 4, 'wallets a worker resolves at the same time'],
 ];
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
 const NODE_ENVS = ['development', 'test', 'production'] as const;
+const LOG_LEVELS_TEXT = LOG_LEVELS.map((level) => `\`${level}\``).join(', ');
+
+// Every variable the configuration reads, with its default and what it is, in the order a reader meets them: what a deployment must give,
+// then what it may change. It is what the README shows; a test holds it to what loadConfig reads.
+export const ENV_REFERENCE: { name: string; fallback: string; meaning: string }[] = [
+  { name: 'NODE_ENV', fallback: 'required', meaning: '`development`, `test` or `production`' },
+  { name: 'DATABASE_URL', fallback: 'required', meaning: 'the PostgreSQL URL of the runtime role (`wagering_app`), never of the owner' },
+  { name: 'APP_ROLES', fallback: `\`${ROLES.join(',')}\``, meaning: 'the roles this instance plays' },
+  { name: 'PORT', fallback: '3000', meaning: 'the HTTP port' },
+  { name: 'INSTANCE_ID', fallback: 'the host name', meaning: 'the name of the instance in its logs and in `/health/live`' },
+  { name: 'SQS_COMMAND_QUEUE_URL', fallback: 'required by `consumer`', meaning: 'the FIFO queue of commands' },
+  { name: 'SQS_DLQ_URL', fallback: 'required by `consumer`', meaning: 'the dead letter queue of the commands' },
+  { name: 'SQS_EVENTS_QUEUE_URL', fallback: 'required by `publisher`', meaning: 'the FIFO queue of events; it must not be the commands queue' },
+  { name: 'AWS_ENDPOINT_URL', fallback: 'none (AWS)', meaning: 'the SQS endpoint, for an emulator' },
+  { name: 'AWS_REGION', fallback: '`us-east-1`', meaning: 'the region of the queues' },
+  { name: 'LOG_LEVEL', fallback: '`info`', meaning: 'one of ' + LOG_LEVELS_TEXT },
+  { name: 'FAULT_INJECTION', fallback: 'none', meaning: 'a failure hook for the tests; the boot refuses it unless `NODE_ENV` is `test`' },
+  ...TIMINGS.map(([, name, fallback, meaning]) => ({ name, fallback: String(fallback), meaning })),
+  { name: 'OUTBOX_REQUEST_TIMEOUT_MS', fallback: 'a quarter of the lease, 5000 at most', meaning: 'the time limit of one call of the publisher to SQS' },
+];
 
 // An empty variable is an unset one (that is what `${VAR:-}` in a compose file gives).
 const raw = (env: Env, name: string): string | undefined => (env[name] === undefined || env[name] === '' ? undefined : env[name]);

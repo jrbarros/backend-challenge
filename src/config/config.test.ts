@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { type Config, ConfigError, loadConfig } from './config';
+import { readFileSync } from 'node:fs';
+import { type Config, ConfigError, ENV_REFERENCE, loadConfig } from './config';
 
 const QUEUES = { SQS_COMMAND_QUEUE_URL: 'http://q/c', SQS_DLQ_URL: 'http://q/d', SQS_EVENTS_QUEUE_URL: 'http://q/e' };
 // all roles are the default, and the consumer and the publisher need their queues
@@ -122,4 +123,24 @@ test('the lease of the outbox must cover the worst case of a claim: the boot fai
 
 test('an instance that does not publish does not care about the lease of the outbox', () => {
   expect(load({ APP_ROLES: 'http', OUTBOX_LEASE_MS: '2000', OUTBOX_REQUEST_TIMEOUT_MS: '5000' }).timings.outboxLeaseMs).toBe(2000);
+});
+
+test('the reference of the environment (what the README shows) names every variable the configuration reads, once, and no other', () => {
+  const source = readFileSync(new URL('./config.ts', import.meta.url), 'utf8');
+  const read = new Set([...source.matchAll(/(?:raw|integer)\(env, '([A-Z][A-Z0-9_]+)'/g)].map((m) => m[1]!));
+  for (const [, name] of source.matchAll(/^  \['\w+', '([A-Z][A-Z0-9_]+)', [0-9_]+, /gm)) read.add(name!);
+  expect(read.size).toBeGreaterThan(40); // the scan found the reads: the 32 of the table and the ones read one by one
+  const named = ENV_REFERENCE.map((v) => v.name);
+  expect(new Set(named).size).toBe(named.length);
+  expect([...named].sort()).toEqual([...read].sort());
+  for (const v of ENV_REFERENCE) expect({ name: v.name, said: v.fallback.length > 0 && v.meaning.length > 10 }).toEqual({ name: v.name, said: true });
+});
+
+test('a default of the reference is the default the configuration uses', () => {
+  const timings = loadConfig(base).timings as unknown as Record<string, number>;
+  const byName = new Map(ENV_REFERENCE.map((v) => [v.name, v.fallback]));
+  expect(byName.get('PENDING_TTL_MS')).toBe(String(timings.pendingTtlMs));
+  expect(byName.get('DB_POOL_MAX')).toBe(String(timings.dbPoolMax));
+  expect(byName.get('OUTBOX_LEASE_MS')).toBe(String(timings.outboxLeaseMs));
+  expect(byName.get('PORT')).toBe(String(loadConfig(base).port));
 });
