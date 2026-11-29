@@ -151,6 +151,7 @@ const shareOfSaturation = (share: number) => (saturation: number): Load => ({ mo
 const SMOKE = { warmupMs: 1_000, steadyMs: 3_000, cooldownMs: 1_000 };
 const FULL = { warmupMs: 10_000, steadyMs: 60_000, cooldownMs: 5_000 };
 const SEED = 42;
+const OUTBOX_QUIET_MS = 180_000; // what a phase is given to leave the outbox up to date before the next one starts
 
 // shortcut: the plan is data in this file; a profile of another shape (a soak, a spike) is another list here, not an option.
 export function profilePlan(profile: 'smoke' | 'full'): PhaseSpec[] {
@@ -262,7 +263,10 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
       scraper.start();
       const result = await runPhase({ scenario: spec.scenario(), ctx: contextFor(index), ...spec.timing, load });
       const after = await scraper.stop();
-      const server = serverNumbers(before, after);
+      // The next phase starts with the outbox up to date, so that each phase is of its own load and not of what the one before left behind.
+      // How long that takes is a result of the phase that left it: it is printed with it.
+      const quiet = await runOutboxLag({ scraper, publishers: apis.length, timeoutMs: OUTBOX_QUIET_MS });
+      const server = { ...serverNumbers(before, after), outboxDrainS: quiet.drainMs / 1000 };
       phases.push(phaseReport(result, spec.name, load, spec.timing, server));
       if (spec.measuresSaturation) {
         measured.push({ throughputOk: result.throughputOk, maxOutboxLagS: server.maxOutboxLagS });
@@ -314,6 +318,7 @@ export async function runLoad(cfg: LoadConfig): Promise<LoadResult> {
         `Perfil ${cfg.profile}: ${plan.length} fases. Semente do gerador: ${SEED} mais o índice da fase, o que repete a sequência de requisições (não os tempos).`,
         cfg.profile === 'smoke' ? 'A taxa do laço aberto é fixa em 100 req/s: o perfil smoke não procura a saturação.' : 'As taxas do laço aberto são 60% e 80% da saturação: a maior vazão das fases fechadas de L-1 em que a outbox acompanhou (lag de até 5 s), ou a maior de todas se nenhuma acompanhou. Um laço fechado vai além disso por algum tempo, deixando os eventos para depois, e essa taxa o sistema não sustenta.',
         'As carteiras de cada fase são só dela; o registro do cliente é o de todas as fases.',
+        `Entre uma fase e a seguinte o gerador espera a outbox ficar em dia (até ${OUTBOX_QUIET_MS / 1000} s): cada fase mede a própria carga, e o tempo que a outbox levou para voltar ao dia aparece na fase que a atrasou.`,
         `O cliente HTTP do gerador mantém até ${Number(process.env.BUN_CONFIG_MAX_HTTP_REQUESTS) || 256} requisições em voo; além disso elas esperam no próprio gerador, e essa espera entra na latência do laço aberto.`,
         ...(cfg.note ? [cfg.note] : []),
       ].join(' '),

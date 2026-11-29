@@ -270,3 +270,18 @@ test('an open phase says how late the generator was, a closed one does not, and 
   expect(late).toContain('| Atraso máximo do gerador | 6480.0 ms |');
   expect(late).toContain('**O gerador atrasou até 6.5 s em relação ao plano nesta fase: os percentis incluem esse atraso, que é do gerador e não do serviço.**');
 });
+
+// Between two phases the generator waits for the outbox to be up to date, so that each phase is of its own load. How long that took is a
+// result of the phase that left the outbox behind, and it is printed with it.
+test('a phase says how long the outbox took to be up to date again after it, when that was measured', () => {
+  const md = renderReport(result({ phases: [
+    phase('a', { server: { lockConflicts: 0, maxOutboxLagS: 1, outboxDrainS: 0.26 } }),
+    phase('b', { server: { lockConflicts: 0, maxOutboxLagS: 46, outboxDrainS: 31.44 } }),
+    phase('c', { server: { lockConflicts: 0, maxOutboxLagS: 300, outboxDrainS: Number.NaN } }),
+    phase('d'),
+  ] }));
+  expect(md).toContain('| Outbox em dia depois da fase | 0.3 s |');
+  expect(md).toContain('| Outbox em dia depois da fase | 31.4 s |');
+  expect(md).toContain('| Outbox em dia depois da fase | não ficou em dia no tempo de espera |');
+  expect(md.split('| Outbox em dia depois da fase |')).toHaveLength(4); // the phase that was not measured has no row
+});

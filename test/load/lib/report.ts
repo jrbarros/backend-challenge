@@ -13,7 +13,9 @@ export interface PhaseReport extends PhaseResult {
   params: string; // the load in words: "8 usuários", "300 req/s"
   warmupMs: number;
   cooldownMs: number;
-  server: { lockConflicts: number; maxOutboxLagS: number }; // what /metrics said during the phase; NaN when it did not
+  // what /metrics said during the phase (NaN when it did not), and how long the outbox took to be up to date after it (NaN: it was not, in the
+  // time the generator waits; absent: not measured)
+  server: { lockConflicts: number; maxOutboxLagS: number; outboxDrainS?: number };
 }
 export interface InfraReport {
   sqsPath?: { messages: number } & Awaited<ReturnType<typeof runSqsPath>>;
@@ -88,6 +90,9 @@ function phaseTable(p: PhaseReport, o: { heading: boolean } = { heading: true })
       ['409 (conflito esperado)', count(p.byKind.conflict)],
       ['Conflitos de lock', count(p.server.lockConflicts)],
       ['Lag máximo da outbox', withUnit(p.server.maxOutboxLagS, 's')],
+      ...(p.server.outboxDrainS === undefined
+        ? []
+        : [['Outbox em dia depois da fase', Number.isNaN(p.server.outboxDrainS) ? 'não ficou em dia no tempo de espera' : withUnit(p.server.outboxDrainS, 's')] as [string, string]]),
       ],
       'Métrica',
     ),
