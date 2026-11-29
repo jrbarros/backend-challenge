@@ -55,6 +55,14 @@ test('commands that give an answer are read, and commands that do not are said t
   expect(empty.git.sha).toBe('unknown'); // a git that printed nothing
   const clean = await captureEnvironment({ sql, instances: 1, run: async (cmd) => (cmd.join(' ') === 'git status --porcelain' ? '' : answers[cmd.join(' ')]) });
   expect(clean.git.dirty).toBe(false);
+  // a document that changed does not change what is measured: only the rest of the tree makes a commit not reproduce a run
+  const status = (text: string) => async (cmd: string[]) => (cmd.join(' ') === 'git status --porcelain' ? text : answers[cmd.join(' ')]);
+  const documents = await captureEnvironment({ sql, instances: 1, run: status(' M README.md\n?? docs/LOAD-TEST.md\n M docs/adr/0011-outbox.md\nR  README.md -> docs/CHALLENGE.md\n') });
+  expect(documents.git.dirty).toBe(false);
+  const both = await captureEnvironment({ sql, instances: 1, run: status(' M README.md\n M src/x.ts\n') });
+  expect(both.git.dirty).toBe(true);
+  const moved = await captureEnvironment({ sql, instances: 1, run: status('R  docs/a.md -> src/a.ts\n') });
+  expect(moved.git.dirty).toBe(true);
 });
 
 test('the real commands run: a Docker that is installed is named', async () => {

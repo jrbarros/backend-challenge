@@ -24,6 +24,11 @@ export async function runCommand(cmd: string[]): Promise<string | undefined> {
   }
 }
 
+// A line of `git status --porcelain` that can change what is measured. A document cannot (the report itself is one, and it is written before it
+// is committed): a path under docs/ or a Markdown file, and a rename only when both of its ends are documents.
+const isDocument = (path: string) => path.startsWith('docs/') || path.endsWith('.md');
+const changesTheRun = (line: string) => line.trim() !== '' && !line.slice(3).split(' -> ').every(isDocument);
+
 export async function captureEnvironment(o: {
   sql: SqlClient;
   instances: number;
@@ -45,7 +50,7 @@ export async function captureEnvironment(o: {
     docker: (await run(['docker', '--version']))?.trim() ?? 'unavailable',
     postgres: { version: pg!.version, fsync: pg!.fsync, synchronousCommit: pg!.sc, sharedBuffers: pg!.sb, maxConnections: pg!.mc },
     instances: o.instances,
-    git: { sha: sha || 'unknown', dirty: changes !== undefined && changes.trim() !== '' },
+    git: { sha: sha || 'unknown', dirty: changes !== undefined && changes.split('\n').some(changesTheRun) },
     extra: o.extra ?? {},
   };
 }
