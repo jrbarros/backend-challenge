@@ -1,185 +1,185 @@
 # Distributed Wagering Processor
 
-A wallet service for game providers. It takes transactions (`BET`, `WIN`, `LOSS`, `REFUND`, `ROLLBACK`) by HTTP and by an SQS FIFO queue, applies each one to its wallet exactly once, keeps an append-only ledger, and publishes what happened through a transactional outbox. It is correct with any number of instances: nothing it guarantees lives in the memory of a process.
+Um serviço de carteira para provedores de jogos. Ele recebe transações (`BET`, `WIN`, `LOSS`, `REFUND`, `ROLLBACK`) por HTTP e por uma fila SQS FIFO, aplica cada uma à sua carteira exatamente uma vez, mantém um ledger que só recebe inserções e publica o que aconteceu por uma outbox transacional. É correto com qualquer número de instâncias: nada do que ele garante mora na memória de um processo.
 
-It is a solution to the Jungle Gaming backend challenge, whose statement is `docs/CHALLENGE.md`. This file is the guide to install it, start it, check it and test it. Why it is built the way it is, is in the documents listed at the end.
+É uma solução do desafio de backend da Jungle Gaming, cujo enunciado está em `docs/CHALLENGE.md`. Este arquivo é o guia para instalar, subir, conferir e testar o serviço. Os motivos de ele ser construído como é estão nos documentos listados no fim.
 
-Stack: Bun 1.4, TypeScript (strict), NestJS, PostgreSQL 19, MikroORM 6, SQS (LocalStack), Docker Compose.
+Stack: Bun 1.4, TypeScript (modo estrito), NestJS, PostgreSQL 19, MikroORM 6, SQS (LocalStack), Docker Compose.
 
-## What was measured
+## O que foi medido
 
-The load test is part of the repository: `bun run test:load` against three processes of this machine, and `bun run test:load:containers` with everything in containers. The report in `docs/LOAD-TEST.md` is of the first: eleven phases of load, the queue cut and the database paused while requests arrive, and at the end the database compared with what every client was answered.
+O teste de carga faz parte do repositório: `bun run test:load` contra três processos desta máquina, e `bun run test:load:containers` com tudo em contêineres. O relatório em `docs/LOAD-TEST.md` é do primeiro: onze fases de carga, a fila cortada e o banco pausado enquanto chegam requisições, e no fim o banco comparado com o que cada cliente recebeu como resposta.
 
-| What | Result |
+| O quê | Resultado |
 |---|---|
-| Correctness under load | 1 512 wallets compared with the answers their clients got: none differed. 764 requests ended in a 503 or a cut connection; sent again with the same key, each was applied once |
-| Many wallets, closed loop | 740, 804 and 787 requests a second with 8, 32 and 128 users; p99 of 25, 132 and 488 ms |
-| Many wallets, open loop | at 482 requests a second, p50 21 ms and p99 1 047 ms; at 643, p50 612 ms and p99 1 780 ms, which is more than it serves without a queue |
-| One hot wallet | 255 requests a second, p99 158 ms |
-| Commands through the queue | 3 000 messages applied in 21.7 s |
+| Correção sob carga | 1.512 carteiras comparadas com as respostas que seus clientes receberam: nenhuma divergiu. 764 requisições terminaram em 503 ou em conexão cortada; reenviadas com a mesma chave, cada uma foi aplicada uma vez |
+| Muitas carteiras, laço fechado | 740, 804 e 787 requisições por segundo com 8, 32 e 128 usuários; p99 de 25, 132 e 488 ms |
+| Muitas carteiras, laço aberto | a 482 requisições por segundo, p50 de 21 ms e p99 de 1.047 ms; a 643, p50 de 612 ms e p99 de 1.780 ms, o que já é mais do que o serviço atende sem fila |
+| Uma carteira quente | 255 requisições por segundo, p99 de 158 ms |
+| Comandos pela fila | 3.000 mensagens aplicadas em 21,7 s |
 
-These are the numbers of one laptop at commit `4847834`: three instances, the generator on the same machine, an emulated queue, `fsync` off. The statement sets no target for them. The report says how each was measured and what none of them shows.
+São números de um notebook, no commit `4847834`: três instâncias, o gerador na mesma máquina, fila emulada e `fsync` desligado. O enunciado não define meta para eles. O relatório diz como cada um foi medido e o que nenhum deles mostra.
 
-Two changes were made after that report, both so that a financial transaction goes to the database fewer times:
+Duas mudanças vieram depois desse relatório, as duas para que uma transação financeira vá menos vezes ao banco:
 
-- **The events of an operation are written together.** Its two events go in one `INSERT`, and the publisher marks several delivered calls with one statement (`docs/adr/0012-batched-writes-and-database-admission.md`).
-- **The final writes of an applied transaction are one statement.** The final state of the transaction, the ledger entry, the wallet, the two events and the wake-up of what waited for it go to the database in one call: a new bet makes seven calls to the driver where it made eleven. Every write still has the number of rows it must touch checked before the commit (`docs/adr/0013-grouped-financial-finalization.md`).
+- **Os eventos de uma operação são gravados juntos.** Os dois eventos vão num único `INSERT`, e o publisher marca várias chamadas entregues com uma só instrução (`docs/adr/0012-batched-writes-and-database-admission.md`).
+- **As escritas finais de uma transação aplicada são uma instrução só.** O estado final da transação, o lançamento no ledger, a carteira, os dois eventos e o aviso a quem esperava por ela vão ao banco numa chamada: uma aposta nova faz sete chamadas ao driver, onde fazia onze. Cada escrita continua tendo conferido, antes do commit, o número de linhas que precisa afetar (`docs/adr/0013-grouped-financial-finalization.md`).
 
-Measured with one instance that only serves HTTP, the second change took the median from 1 546 to 1 682 requests a second (two runs of 30 s of each: enough to see the seven calls, not to fix the size of the gain). The first came with a bound on what may wait for the database: at 800 requests a second in open loop the p99 of the accepted requests went from 5.3 s to 272 ms, and 1 401 requests in 45 s were answered 503 `SERVICE_BUSY` instead of waiting. Neither change is shown to raise what three instances serve at their peak. `docs/PERFORMANCE-BATCHING.md` has the tables, the variants that were rejected and the limits of the measurement.
+Medida com uma instância que só atende HTTP, a segunda mudança levou a mediana de 1.546 para 1.682 requisições por segundo (duas execuções de 30 s de cada versão: o bastante para ver as sete chamadas, não para fixar o tamanho do ganho). A primeira veio junto com um limite para o que pode esperar pelo banco: a 800 requisições por segundo em laço aberto, o p99 das requisições aceitas caiu de 5,3 s para 272 ms, e 1.401 requisições em 45 s receberam 503 `SERVICE_BUSY` em vez de esperar. Nenhuma das duas mostrou aumentar o que três instâncias atendem no pico. `docs/PERFORMANCE-BATCHING.md` tem as tabelas, as variantes rejeitadas e os limites da medição.
 
-## Install and run
+## Instalar e subir
 
-### 1. What you need
+### 1. O que é preciso
 
-- **Docker with Compose**: Docker Desktop on macOS and Windows, Docker Engine with the compose plugin on Linux. The service, PostgreSQL and the queue emulator all run in containers.
-- **Bun 1.4**, only for the tests and the scripts of this repository. The service itself needs nothing installed: it runs in its image.
-- The ports 8080 to 8099 and 4566 free on the machine, or others set in step 2.
+- **Docker com Compose**: Docker Desktop no macOS e no Windows, Docker Engine com o plugin compose no Linux. O serviço, o PostgreSQL e o emulador da fila rodam todos em contêineres.
+- **Bun 1.4**, só para os testes e os scripts deste repositório. O serviço em si não precisa de nada instalado: roda na própria imagem.
+- As portas 8080 a 8099 e 4566 livres na máquina, ou outras definidas no passo 2.
 
-### 2. Set the two passwords
-
-```sh
-cp .env.example .env        # .env is not committed
-```
-
-`.env` holds the password of the owner of the database, who runs the migrations and nothing else, and the password of `wagering_app`, the role the service connects as. The values of the example are good for a local machine. The same file takes `APP_PORTS` (a range, `8080-8099` when it is not set) and `LOCALSTACK_PORT` (4566) for a machine where those ports are taken.
-
-### 3. Start the stack
+### 2. Definir as duas senhas
 
 ```sh
-docker compose up -d --build --scale app=3 --wait      # Postgres, LocalStack with its queues, the migrations, three replicas
-docker compose ps                                      # each replica has a port of its own, from 8080 up
+cp .env.example .env        # o .env não é commitado
 ```
 
-That builds the image of the service and starts PostgreSQL 19 and LocalStack with its three queues, then the migrations, then three replicas of the service. The migrations run once, as the owner of the database, before any replica starts; the replicas connect as `wagering_app`, a role that cannot change the ledger. `--wait` returns when every container is healthy. Starting the stack again migrates nothing.
+O `.env` guarda a senha do dono do banco, que roda as migrações e mais nada, e a senha de `wagering_app`, a role com que o serviço se conecta. Os valores do exemplo servem para uma máquina local. O mesmo arquivo aceita `APP_PORTS` (uma faixa; `8080-8099` quando não é definida) e `LOCALSTACK_PORT` (4566), para uma máquina em que essas portas estão ocupadas.
 
-### 4. Check that it is up
+### 3. Subir a pilha
 
 ```sh
-curl -s localhost:8080/health/live       # 200 {"status":"ok","instanceId":"...","pid":...}: the process is alive
-curl -s localhost:8080/health/ready      # 200 when PostgreSQL, the queues and the circuit breaker are well; 503 with the checks when not
+docker compose up -d --build --scale app=3 --wait      # Postgres, LocalStack com as filas, as migrações, três réplicas
+docker compose ps                                      # cada réplica tem uma porta própria, de 8080 em diante
 ```
 
-The whole check in one command:
+Isso constrói a imagem do serviço e sobe o PostgreSQL 19 e o LocalStack com as três filas, depois as migrações, depois três réplicas do serviço. As migrações rodam uma vez, como o dono do banco, antes de qualquer réplica subir; as réplicas se conectam como `wagering_app`, uma role que não consegue alterar o ledger. O `--wait` retorna quando todos os contêineres estão saudáveis. Subir a pilha de novo não migra nada.
+
+### 4. Conferir que está no ar
+
+```sh
+curl -s localhost:8080/health/live       # 200 {"status":"ok","instanceId":"...","pid":...}: o processo está vivo
+curl -s localhost:8080/health/ready      # 200 quando o PostgreSQL, as filas e o disjuntor estão bem; 503 com as checagens quando não
+```
+
+A conferência inteira num comando:
 
 ```sh
 bun install
 bun scripts/compose-smoke.ts
 ```
 
-`bun scripts/compose-smoke.ts` starts the stack from nothing in a project of its own, on ports it finds free, so it does not touch the one of step 3. It checks that the three replicas behave as one service (one bet sent to the three at once is applied once, a command from the queue is applied, the events reach the events queue) and removes everything.
+O `bun scripts/compose-smoke.ts` sobe a pilha do zero num projeto próprio, em portas que encontra livres, e por isso não mexe na do passo 3. Ele confere que as três réplicas se comportam como um serviço só (uma aposta enviada às três ao mesmo tempo é aplicada uma vez, um comando da fila é aplicado, os eventos chegam à fila de eventos) e remove tudo.
 
-### 5. Stop it
+### 5. Parar
 
 ```sh
-docker compose down         # stops it and keeps the data
-docker compose down -v      # stops it and throws the data away
+docker compose down         # para e mantém os dados
+docker compose down -v      # para e joga os dados fora
 ```
 
-### If it does not start
+### Se não subir
 
-- **A port is taken.** Set `APP_PORTS` or `LOCALSTACK_PORT` in `.env` and start again.
-- **The password of `wagering_app` was changed after the first start.** The role gets its password when the migration that creates it runs. Change it with `ALTER ROLE wagering_app PASSWORD '...'` as the owner, or throw the data away with `docker compose down -v`.
-- **PostgreSQL refuses its data directory.** The database is PostgreSQL 19. A volume left by an earlier version of this stack, which ran PostgreSQL 16, stops it from starting: from 18 on the image keeps its data in a directory of its own major and refuses the files of another. `docker compose down -v` removes that volume, with what it holds.
+- **Uma porta está ocupada.** Defina `APP_PORTS` ou `LOCALSTACK_PORT` no `.env` e suba de novo.
+- **A senha de `wagering_app` foi trocada depois da primeira subida.** A role recebe a senha quando roda a migração que a cria. Troque com `ALTER ROLE wagering_app PASSWORD '...'` como o dono, ou jogue os dados fora com `docker compose down -v`.
+- **O PostgreSQL recusa o diretório de dados.** O banco é PostgreSQL 19. Um volume deixado por uma versão anterior desta pilha, que usava PostgreSQL 16, impede a subida: a partir da 18 a imagem guarda os dados num diretório da própria versão principal e recusa os arquivos de outra. `docker compose down -v` remove esse volume, com o que ele tem.
 
-## The API
+## A API
 
-Every example assumes a replica on port 8080. A submitted transaction carries an `Idempotency-Key`; sending it again returns the stored result and changes nothing. Opening a wallet takes no key: a second wallet for the same player and currency is refused.
+Todos os exemplos supõem uma réplica na porta 8080. Uma transação submetida leva um `Idempotency-Key`; enviá-la de novo devolve o resultado gravado e não muda nada. Abrir uma carteira não leva chave: uma segunda carteira para o mesmo jogador e a mesma moeda é recusada.
 
 ```sh
-# a wallet with 1000.00 BRL
+# uma carteira com 1000.00 BRL
 curl -s -X POST localhost:8080/wallets -H 'content-type: application/json' \
   -d '{"playerId":"0193b2c4-7d1e-7c3a-9f00-000000000001","initialBalance":{"amount":"1000.00","currency":"BRL"}}'
 # 201 {"id":"<walletId>","playerId":"0193b2c4-...","balance":{"amount":"1000.00","currency":"BRL"},"version":1}
 
-# a bet of 25.00
+# uma aposta de 25.00
 curl -s -X POST localhost:8080/wagering/transactions -H 'content-type: application/json' \
   -H 'idempotency-key: provider-a:transaction-123' \
   -d '{"providerId":"provider-a","externalTransactionId":"transaction-123","playerId":"0193b2c4-7d1e-7c3a-9f00-000000000001",
        "walletId":"<walletId>","roundId":"round-987","gameId":"fortune-chimp","kind":"BET","money":{"amount":"25.00","currency":"BRL"}}'
 # 201 {"transactionId":"<id>","status":"PROCESSED","balance":{"amount":"975.00","currency":"BRL"},"idempotentReplay":false}
-# the same request again: 200, the same body with "idempotentReplay":true
+# a mesma requisição de novo: 200, o mesmo corpo com "idempotentReplay":true
 ```
 
-| Request | What it answers |
+| Requisição | O que responde |
 |---|---|
-| `POST /wallets` | 201 with the wallet; 409 `WALLET_ALREADY_EXISTS` for the same player and currency |
-| `GET /wallets/:id` | the wallet: id, player, balance, version |
-| `GET /wallets/:id/ledger?limit=50&cursor=...` | the entries of the wallet, newest first, 1 to 200 a page, with `nextCursor` while there is more |
-| `POST /wagering/transactions` | 201 `PROCESSED` (200 on a replay); 422 `REJECTED` with a `failureCode`; 202 `PENDING_REFERENCE` when what it refers to has not arrived; 409 on a conflicting key or external id |
-| `GET /wagering/transactions/:id` | a transaction by its id |
-| `GET /providers/:providerId/wagering/transactions/:externalTransactionId` | a transaction by the id its provider gave it |
-| `POST /wallets/:id/reconciliation` | recomputes the wallet from its ledger: `storedBalance`, `calculatedBalance`, `difference`, `consistent`, `checkedEntries`; it never repairs |
-| `GET /health/live` | 200 with the instance id; depends on nothing |
-| `GET /health/ready` | 200, or 503 with the checks (PostgreSQL, the breaker, the queues of the roles the instance plays) |
-| `GET /metrics` | Prometheus metrics of the instance |
+| `POST /wallets` | 201 com a carteira; 409 `WALLET_ALREADY_EXISTS` para o mesmo jogador e a mesma moeda |
+| `GET /wallets/:id` | a carteira: id, jogador, saldo, versão |
+| `GET /wallets/:id/ledger?limit=50&cursor=...` | os lançamentos da carteira, do mais novo para o mais antigo, de 1 a 200 por página, com `nextCursor` enquanto houver mais |
+| `POST /wagering/transactions` | 201 `PROCESSED` (200 num replay); 422 `REJECTED` com um `failureCode`; 202 `PENDING_REFERENCE` quando aquilo a que ela se refere ainda não chegou; 409 em chave ou id externo conflitante |
+| `GET /wagering/transactions/:id` | uma transação pelo id |
+| `GET /providers/:providerId/wagering/transactions/:externalTransactionId` | uma transação pelo id que o provedor deu a ela |
+| `POST /wallets/:id/reconciliation` | recalcula a carteira a partir do ledger: `storedBalance`, `calculatedBalance`, `difference`, `consistent`, `checkedEntries`; nunca corrige |
+| `GET /health/live` | 200 com o id da instância; não depende de nada |
+| `GET /health/ready` | 200, ou 503 com as checagens (PostgreSQL, o disjuntor, as filas dos papéis que a instância exerce) |
+| `GET /metrics` | métricas Prometheus da instância |
 
-An error is `application/problem+json` with a stable `errorCode`, the `correlationId` and `retryable`; a 503 carries `Retry-After`. The codes are listed in `docs/ARCHITECTURE.md`.
+Um erro é `application/problem+json`, com um `errorCode` estável, o `correlationId` e `retryable`; um 503 leva `Retry-After`. Os códigos estão listados em `docs/ARCHITECTURE.md`.
 
-A command sent to the queue is the same body inside an envelope, with the idempotency key in `data`:
+Um comando enviado à fila é o mesmo corpo dentro de um envelope, com a chave de idempotência em `data`:
 
 ```json
 {"messageId":"msg-1","type":"WagerTransactionRequested","occurredAt":"2026-01-01T00:00:00.000Z",
- "data":{"idempotencyKey":"provider-a:transaction-124","providerId":"provider-a","externalTransactionId":"transaction-124", "...":"the fields of the HTTP body"}}
+ "data":{"idempotencyKey":"provider-a:transaction-124","providerId":"provider-a","externalTransactionId":"transaction-124", "...":"os campos do corpo HTTP"}}
 ```
 
-The queues are `wager-transactions.fifo` (commands, with `MessageGroupId` set to the wallet id), `wager-transactions-dlq.fifo` and `wager-events.fifo` (`docker/localstack/init-queues.sh` creates them).
+As filas são `wager-transactions.fifo` (comandos, com `MessageGroupId` igual ao id da carteira), `wager-transactions-dlq.fifo` e `wager-events.fifo`. Quem as cria é `docker/localstack/init-queues.sh`.
 
-Authentication is not implemented: the service is to be run behind something that authenticates (`docs/adr/0010-auth-port.md`).
+A autenticação não está implementada: o serviço deve rodar atrás de algo que autentique (`docs/adr/0010-auth-port.md`).
 
-## Run the tests
+## Rodar os testes
 
-The tests run against a real PostgreSQL and a real SQS emulator, in containers of their own (other ports than the stack above, so both can be up).
+Os testes rodam contra um PostgreSQL de verdade e um emulador de SQS de verdade, em contêineres próprios (portas diferentes das da pilha acima, então as duas podem estar no ar).
 
 ```sh
 bun install
-bun run infra:up        # Postgres on 55432 and LocalStack on 14566 (docker-compose.test.yml)
-bun run test            # the whole suite, in its two stages
-bun run infra:down      # removes the test containers and their data
+bun run infra:up        # Postgres na 55432 e LocalStack na 14566 (docker-compose.test.yml)
+bun run test            # a suíte inteira, em suas duas etapas
+bun run infra:down      # remove os contêineres de teste e os dados deles
 ```
 
-| Command | What it runs |
+| Comando | O que roda |
 |---|---|
-| `bun run test` | everything: `bun test`, and then `bun run test:inproc` |
-| `bun run test:inproc` | the files named `*.inproc.ts`, in a process of their own (see below) |
-| `bun run test:all` | the whole suite with every capability on, and a verdict that fails on one skipped test as on one failed |
-| `bun run test:unit` | the tests of the test tools and of the load tool |
-| `bun run test:integration` | `test/integration`: schema, use case, HTTP, consumer, outbox, worker |
-| `bun run test:concurrency` | `test/concurrency`: the eight scenarios of the challenge, against three processes |
-| `bun run test:chaos` | `test/chaos`: PostgreSQL and SQS cut, frozen and brought back, the pool, shutdown |
-| `bun run test:load` | the load test against three processes of this machine (`-- --profile smoke` for a short one), with TCP proxies in front of PostgreSQL and SQS |
-| `bun run test:load:containers` | the load test with the service, PostgreSQL, the queue and the generator in containers on one Docker network (`docker-compose.load.yml`); it writes `docs/LOAD-TEST.md` |
-| `bun run test:mutation` | says that no mutation catalog exists for the application, and exits 1 |
-| `bun run mutate` | the mutation runner (`bun run mutate <catalog.json> <test paths>`); the only catalog is the one of the test tools |
-| `bun run typecheck` | `tsc --noEmit`, strict |
-| `bun run check:domain` | the domain imports no framework, ORM, driver or SDK |
-| `bun run migrate` | the migration runner: `bun run migrate up`, `bun run migrate down [n\|all]`, with the owner's `DATABASE_URL` |
-| `bun run infra:up`, `bun run infra:down` | the containers the tests need |
+| `bun run test` | tudo: `bun test`, e depois `bun run test:inproc` |
+| `bun run test:inproc` | os arquivos chamados `*.inproc.ts`, num processo próprio (ver abaixo) |
+| `bun run test:all` | a suíte inteira com todas as capacidades ligadas, e um veredito que falha com um teste pulado assim como com um teste que falhou |
+| `bun run test:unit` | os testes das ferramentas de teste e da ferramenta de carga |
+| `bun run test:integration` | `test/integration`: schema, caso de uso, HTTP, consumer, outbox, worker |
+| `bun run test:concurrency` | `test/concurrency`: os oito cenários do desafio, contra três processos |
+| `bun run test:chaos` | `test/chaos`: PostgreSQL e SQS cortados, congelados e de volta, o pool, o encerramento |
+| `bun run test:load` | o teste de carga contra três processos desta máquina (`-- --profile smoke` para um curto), com proxies TCP na frente do PostgreSQL e do SQS |
+| `bun run test:load:containers` | o teste de carga com o serviço, o PostgreSQL, a fila e o gerador em contêineres numa rede Docker (`docker-compose.load.yml`); grava `docs/LOAD-TEST.md` |
+| `bun run test:mutation` | diz que não existe catálogo de mutações para a aplicação, e encerra com código 1 |
+| `bun run mutate` | o executor de mutações (`bun run mutate <catalog.json> <test paths>`); o único catálogo é o das ferramentas de teste |
+| `bun run typecheck` | `tsc --noEmit`, estrito |
+| `bun run check:domain` | o domínio não importa framework, ORM, driver nem SDK |
+| `bun run migrate` | o executor de migrações: `bun run migrate up`, `bun run migrate down [n\|all]`, com o `DATABASE_URL` do dono |
+| `bun run infra:up`, `bun run infra:down` | os contêineres de que os testes precisam |
 
-Three things to know:
+Três coisas para saber:
 
-- **`bun test` alone is not the whole suite.** The three files named `*.inproc.ts` start a queue consumer inside the test process. After one has run, that process no longer reuses its HTTP connections (observed with Bun 1.3.5; the cause was not found), and the tests that open many connections later run out of local ports. So those files run in a process of their own: `bun run test` does both stages.
-- **Capabilities.** A test names what it needs of the service (`needs('consumer', 'outbox')`), and `CAPS` in `.env.test` says what exists; `CAPS=all` is the state of the repository. A test whose capability is off is skipped and counted, never passed empty, which is how the suite was written before the service and switched on as it was built.
-- **A burst against one local process.** On macOS a process refuses or resets connections when more than about 128 are opened at the same instant (the accept queue of the kernel). A client that does that to a single local replica sees `ECONNRESET` or a refused connection while the replica is alive and logged nothing.
+- **`bun test` sozinho não é a suíte inteira.** Os três arquivos chamados `*.inproc.ts` sobem um consumidor de fila dentro do processo de teste. Depois que um deles roda, esse processo deixa de reaproveitar as conexões HTTP (observado com o Bun 1.3.5; a causa não foi encontrada), e os testes que abrem muitas conexões depois ficam sem portas locais. Por isso esses arquivos rodam num processo próprio: `bun run test` faz as duas etapas.
+- **Capacidades.** Um teste diz do que precisa no serviço (`needs('consumer', 'outbox')`), e `CAPS` em `.env.test` diz o que existe; `CAPS=all` é o estado do repositório. Um teste cuja capacidade está desligada é pulado e contado, nunca aprovado vazio. Foi assim que a suíte foi escrita antes do serviço e ligada à medida que ele era construído.
+- **Uma rajada contra um único processo local.** No macOS um processo recusa ou derruba conexões quando mais de umas 128 são abertas no mesmo instante (a fila de accept do kernel). Um cliente que faz isso contra uma única réplica local vê `ECONNRESET` ou conexão recusada, com a réplica viva e sem nada no log.
 
-Every wallet a spec opens is checked when the spec ends, whatever the spec was about: the balance is the sum of its ledger and the versions have no gap (`test/support/preload.ts`).
+Toda carteira que um spec abre é conferida quando o spec termina, seja qual for o assunto dele: o saldo é a soma do ledger e as versões não têm buraco (`test/support/preload.ts`).
 
-## Run the load test
+## Rodar o teste de carga
 
 ```sh
-bun run test:load -- --profile smoke      # a short run against three processes of this machine
-bun run test:load                         # the full profile: eleven phases, about twenty minutes
-bun run test:load:containers              # the full profile with the service, PostgreSQL, the queue and the generator in containers
+bun run test:load -- --profile smoke      # uma execução curta contra três processos desta máquina
+bun run test:load                         # o perfil completo: onze fases, cerca de vinte minutos
+bun run test:load:containers              # o perfil completo com o serviço, o PostgreSQL, a fila e o gerador em contêineres
 ```
 
-Each writes its report to `docs/LOAD-TEST.md` (`--out` names another file) and keeps the raw results in `load-results/`. A run whose reconciliation finds a wallet that differs from what its client was answered is invalid, and its report says so.
+Cada um grava seu relatório em `docs/LOAD-TEST.md` (`--out` indica outro arquivo) e guarda os resultados brutos em `load-results/`. Uma execução cuja reconciliação encontra uma carteira diferente do que o cliente recebeu é inválida, e o relatório diz isso.
 
-`bun run test:load:containers` builds the image of the service and the image of the generator, starts everything as a compose project of its own (`wagering-load`), runs the load inside its network and removes it. On macOS and Windows Docker runs in a virtual machine, and a process of the host that talks to a container pays for that path on every statement, more than the database costs: a run with the service on the host measures mostly that. The generator is given the socket of Docker (the control of every container of the machine) to take the queue off the network and to pause PostgreSQL in the two outage phases; nothing of that file is for production. A load run keeps a Mac awake while it lasts (`caffeinate`), because a laptop on battery sleeps in the middle of twenty unattended minutes; a run that was stopped all the same (a closed lid) is reported as invalid, with for how long.
+`bun run test:load:containers` constrói a imagem do serviço e a do gerador, sobe tudo como um projeto compose próprio (`wagering-load`), roda a carga dentro da rede dele e o remove. No macOS e no Windows o Docker roda numa máquina virtual, e um processo do host que fala com um contêiner paga esse caminho a cada instrução, mais do que o banco custa: uma execução com o serviço no host mede principalmente isso. O gerador recebe o socket do Docker (o controle de todos os contêineres da máquina) para tirar a fila da rede e pausar o PostgreSQL nas duas fases de queda; nada desse arquivo serve para produção. Uma execução de carga mantém o Mac acordado enquanto dura (`caffeinate`), porque um notebook na bateria dorme no meio de vinte minutos sem ninguém por perto; uma execução que foi interrompida mesmo assim (tampa fechada) é reportada como inválida, com o tempo que ficou parada.
 
-One load at a time on a machine, and no test suite while it runs: each would be measured in the other.
+Uma carga por vez na máquina, e nenhuma suíte de testes enquanto ela roda: uma seria medida dentro da outra.
 
-## Configuration
+## Configuração
 
-Everything is an environment variable, read and checked once at the start: a wrong value stops the boot with a message that names the variable. The defaults are the values the service ships with.
+Tudo é variável de ambiente, lida e conferida uma vez na subida: um valor errado interrompe o boot com uma mensagem que diz o nome da variável. Os padrões são os valores com que o serviço é entregue. A tabela é gerada a partir do próprio código de configuração (`bun scripts/env-table.ts --write`), por isso está em inglês.
 
 <!-- env:start -->
 | Variable | Default | What it is |
@@ -235,35 +235,37 @@ Everything is an environment variable, read and checked once at the start: a wro
 | `OUTBOX_REQUEST_TIMEOUT_MS` | a quarter of the lease, 5000 at most | the time limit of one call of the publisher to SQS |
 <!-- env:end -->
 
-The SQS client reads `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as the AWS SDK does. The migration runner reads the owner's `DATABASE_URL` and `APP_DB_PASSWORD`, the password it gives to the runtime role.
+O cliente SQS lê `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` como o SDK da AWS faz. O executor de migrações lê o `DATABASE_URL` do dono e `APP_DB_PASSWORD`, a senha que ele dá à role de execução.
 
-## Layout
+## Organização do código
 
 ```
-src/bootstrap           the composition root, the Nest module, shutdown
-src/config              the environment, checked once
-src/database            the pool and the transaction, the migrations and their runner, the circuit breaker
-src/modules/wallet      the wallet and its ledger: domain, repositories, queries, reconciliation, HTTP
-src/modules/wagering    the transaction: the decision (pure), the use case, the worker of waiting transactions, HTTP
-src/modules/messaging   the commands consumer and its dead letters, the inbox, the outbox and its publisher
-src/modules/observability   health, metrics
-src/modules/auth        the port and the guard that refuses nobody
-src/shared              Money, the error catalog, the logger, the retry policies
-test/                   support (the harness), integration, concurrency, chaos, load, meta
+src/bootstrap           a raiz de composição, o módulo Nest, o encerramento
+src/config              o ambiente, conferido uma vez
+src/database            o pool e a transação, as migrações e seu executor, o disjuntor
+src/modules/wallet      a carteira e seu ledger: domínio, repositórios, consultas, reconciliação, HTTP
+src/modules/wagering    a transação: a decisão (pura), o caso de uso, o worker das transações em espera, HTTP
+src/modules/messaging   o consumidor de comandos e sua fila de mensagens mortas, a inbox, a outbox e seu publisher
+src/modules/observability   health, métricas
+src/modules/auth        a porta e o guard que não recusa ninguém
+src/shared              Money, o catálogo de erros, o logger, as políticas de retry
+test/                   support (o harness), integration, concurrency, chaos, load, meta
 ```
 
-## Overload and grouped writes
+## Sobrecarga e escritas agrupadas
 
-The main database pool admits at most `DB_POOL_MAX` operations at a time across HTTP, consumer and worker work. Up to `DB_QUEUE_MAX` operations may wait, for at most `DB_QUEUE_WAIT_MS`. Overflow or expiry answers `503 SERVICE_BUSY` with `Retry-After: 1`; no deferred operation executes after that refusal and the database circuit breaker remains closed. An admitted transaction keeps its existing lock, statement and driver timeouts. The publisher has its own pool and health probes use dedicated connections.
+O pool principal do banco admite no máximo `DB_POOL_MAX` operações ao mesmo tempo, somando o trabalho de HTTP, consumer e worker. Até `DB_QUEUE_MAX` operações podem esperar, por no máximo `DB_QUEUE_WAIT_MS`. Fila cheia ou prazo vencido respondem `503 SERVICE_BUSY` com `Retry-After: 1`; nenhuma operação adiada executa depois dessa recusa, e o disjuntor do banco continua fechado. Uma transação admitida mantém os timeouts de lock, de instrução e do driver que já tinha. O publisher tem um pool próprio, e as sondas de health usam conexões dedicadas.
 
-`database_admission_active`, `database_admission_queued` and `database_admission_rejected_total` show saturation before the pool. Events of a balance change are inserted together in the financial transaction. The publisher coalesces completed SQS calls for up to 5 ms, without holding fast calls behind a slow one; a crash can leave up to OUTBOX_PARALLELISM sent calls to be redelivered. See `docs/adr/0012-batched-writes-and-database-admission.md`.
+`database_admission_active`, `database_admission_queued` e `database_admission_rejected_total` mostram a saturação antes do pool. Os eventos de uma mudança de saldo são inseridos juntos, na transação financeira. O publisher junta as chamadas ao SQS que terminam com até 5 ms de diferença, sem segurar as rápidas atrás de uma lenta; uma queda pode deixar até OUTBOX_PARALLELISM chamadas enviadas para serem entregues de novo. Veja `docs/adr/0012-batched-writes-and-database-admission.md`.
 
-Measured results, rejected variants and validation: `docs/PERFORMANCE-BATCHING.md`.
+Resultados medidos, variantes rejeitadas e validação: `docs/PERFORMANCE-BATCHING.md`.
 
-## Where to read more
+## Onde ler mais
 
-- **What was decided and why**: `docs/ARCHITECTURE.md`, with the code and the test of each decision, the interpretations and the limitations.
-- **Each decision on its own page**: `docs/adr/README.md`.
-- **Which test covers which requirement**: `docs/TEST-MATRIX.md`.
-- **The load test and what it does not show**: `docs/LOAD-TEST.md`.
-- **The grouped writes and the bound on waiting, measured**: `docs/PERFORMANCE-BATCHING.md`.
+- **O que foi decidido e por quê**: `docs/ARCHITECTURE.md`, com o código e o teste de cada decisão, as interpretações e as limitações.
+- **Cada decisão em sua página**: `docs/adr/README.md`.
+- **Que teste cobre que requisito**: `docs/TEST-MATRIX.md`.
+- **O teste de carga e o que ele não mostra**: `docs/LOAD-TEST.md`.
+- **As escritas agrupadas e o limite de espera, medidos**: `docs/PERFORMANCE-BATCHING.md`.
+
+A arquitetura, as decisões e a matriz de testes estão em inglês; o relatório de carga e o de desempenho, em português.
