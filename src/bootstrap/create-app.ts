@@ -41,6 +41,7 @@ import { type Clock, type IdGenerator, systemClock, uuidV7 } from '../shared/por
 import { AppModule } from './app.module';
 import type { Stopper } from './shutdown';
 import type { Services } from './services';
+import { closeHttp } from './close-http';
 
 // What a probe may take to connect and to answer: a dedicated connection, so a frozen server is told apart from a slow one.
 const PROBE_TIMEOUT_MS = 1_500;
@@ -74,7 +75,11 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     idleInTransactionTimeoutMs: t.idleInTransactionTimeoutMs,
     onInfraFailure: () => breaker.reportInfraFailure(),
   };
-  const db = await Database.create({ ...databaseOptions, poolMax: t.dbPoolMax });
+  const db = await Database.create({ ...databaseOptions, poolMax: t.dbPoolMax, admission: {
+    maxQueue: t.dbQueueMax, maxWaitMs: t.dbQueueWaitMs,
+    onChange: ({ active, queued }) => { metrics.databaseActive.set(active); metrics.databaseQueued.set(queued); },
+    onReject: () => metrics.databaseRejected.inc(),
+  } });
   breaker = new CircuitBreaker({
     minCooldownMs: t.breakerCooldownMinMs,
     maxCooldownMs: t.breakerCooldownMaxMs,
@@ -223,8 +228,7 @@ export async function createApp(config: Config, overrides: { clock?: Clock; ids?
     {
       name: 'http',
       async stop() {
-        (app.getHttpServer() as { closeIdleConnections?: () => void }).closeIdleConnections?.(); // a keep-alive connection must not hold the stop
-        await app.close();
+        await closeHttp(app, app.getHttpServer());
       },
     },
     {

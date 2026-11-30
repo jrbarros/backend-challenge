@@ -61,7 +61,7 @@ needs('pool', 'submit')('X-5 an exhausted pool is a 503 and never a hang', async
     const holders = [a1, a2].flatMap((w, i) => range(2).map((k) => timed(bet(w, '1.00', `x5-${run}-a${i}-${k}`)))); // the second of each wallet waits its turn in memory
     await Bun.sleep(500);
     const onB = await timed(bet(b, '1.00', `x5-${run}-b`)); // no slot left for it
-    expect([onB.status, onB.code, onB.retryAfter]).toEqual([503, 'DEPENDENCY_UNAVAILABLE', '1']);
+    expect([onB.status, onB.code, onB.retryAfter]).toEqual([503, 'SERVICE_BUSY', '1']);
     expect(onB.ms).toBeLessThan(1_900); // refused by the pool: the two that hold the slots are still waiting for their rows
     for (const answer of await Promise.all(holders)) {
       expect(answer.status).toBe(503); // every one of them an answer, and none of them a 500

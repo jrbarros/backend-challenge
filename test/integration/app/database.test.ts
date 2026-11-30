@@ -152,3 +152,25 @@ needs('schema')('onQuery sees every statement, the ones of a transaction include
   await db.read(marker);
   expect(queries.filter((q) => q === marker)).toHaveLength(2);
 });
+
+needs('schema')('global admission bounds queued reads and ORM reads before the pool, preserves the owner and does not report an outage', async () => {
+  const { url } = await app();
+  let infrastructureFailures = 0;
+  const db = await more(url, { poolMax: 1, admission: { maxQueue: 1, maxWaitMs: 30 }, onInfraFailure: () => infrastructureFailures++ });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let entered!: () => void;
+  const ready = new Promise<void>((resolve) => { entered = resolve; });
+  const owner = db.transaction(async (tx) => { await tx.query('select 1'); entered(); await held; return 'committed'; });
+  await ready;
+  try {
+    let ormRan = false;
+    const waiting = db.read('select 2').catch((e) => e);
+    const overflow = await db.reading(async () => { ormRan = true; return 3; }).catch((e) => e);
+    expect([overflow.code, ormRan]).toEqual(['SERVICE_BUSY', false]);
+    expect((await waiting).code).toBe('SERVICE_BUSY');
+    expect(infrastructureFailures).toBe(0);
+  } finally { release(); }
+  expect(await owner).toBe('committed');
+  expect(await db.read('select 42::int as n')).toEqual([{ n: 42 }]);
+});

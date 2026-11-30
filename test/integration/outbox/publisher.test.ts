@@ -42,7 +42,7 @@ interface Bed {
   publisher(o?: { env?: Record<string, string>; onClaim?: (events: ClaimedEvent[], token: string) => void }): { publisher: OutboxPublisher; metrics: AppMetrics };
 }
 // Queues of its own and a clean outbox: what was pending in an earlier test is marked published and deleted.
-async function bed(o: { viaProxy?: boolean } = {}): Promise<Bed> {
+async function bed(o: { viaProxy?: boolean; onQuery?: (sql: string) => void } = {}): Promise<Bed> {
   const s = await schema();
   await s.owner.query('update outbox_messages set published_at = now() where published_at is null and failed_at is null');
   await s.owner.query('delete from outbox_messages');
@@ -54,7 +54,7 @@ async function bed(o: { viaProxy?: boolean } = {}): Promise<Bed> {
     closers.push(() => proxy!.close());
     endpoint = `http://127.0.0.1:${proxy.port}`;
   }
-  const db = await Database.create({ databaseUrl: appUrl(s.url), poolMax: 5, acquireTimeoutMs: 3_000, lockTimeoutMs: 2_000, statementTimeoutMs: 5_000, idleInTransactionTimeoutMs: 15_000 });
+  const db = await Database.create({ databaseUrl: appUrl(s.url), poolMax: 5, acquireTimeoutMs: 3_000, lockTimeoutMs: 2_000, statementTimeoutMs: 5_000, idleInTransactionTimeoutMs: 15_000, onQuery: o.onQuery });
   closers.push(() => db.close());
   return {
     owner: s.owner,
@@ -184,6 +184,7 @@ needs('outbox')('an event of 300 KB fails permanently and releases its wallet: t
   publisher.start();
   const received = await pollForAllEvents(b.queues.events, [behind], { timeoutMs: 20_000 });
   expect(received.map((e) => e.eventId)).toEqual([behind]);
+  await publisher.stop(); // delivery can precede the grouped database mark; finish the cycle before checking its terminal state
   const [row] = await b.owner.query<{ failed_at: Date | null; failure_code: string | null; published_at: Date | null }>('select failed_at, failure_code, published_at from outbox_messages where id = $1', [big]);
   expect([row!.failed_at !== null, row!.failure_code, row!.published_at]).toEqual([true, 'EVENT_TOO_LARGE', null]);
   expect(await counter(metrics, 'outbox_failed_total')).toBe(1);
@@ -287,4 +288,23 @@ needs('outbox')('I-4.8: a process whose events queue is the commands queue exits
   expect([same.code, same.err.includes('SQS_EVENTS_QUEUE_URL'), same.err.includes('SQS_COMMAND_QUEUE_URL')]).toEqual([1, true, true]);
   const notFifo = await run(standard);
   expect([notFifo.code, notFifo.err.includes('SQS_EVENTS_QUEUE_URL'), /fifo/i.test(notFifo.err)]).toEqual([1, true, true]);
+});
+
+needs('outbox')('grouped acknowledgements publish every event in wallet order against the real queue', async () => {
+  const statements: string[] = [];
+  const b = await bed({ onQuery: (sql) => statements.push(sql) });
+  const ids: string[] = [];
+  for (const aggregate of range(10).map(() => uuid())) {
+    for (const _ of range(10)) ids.push(await write(b.owner, aggregate));
+  }
+  const { publisher } = b.publisher();
+  expect(await publisher.runOnce()).toEqual({ claimed: 100, published: 100, retried: 0, failed: 0 });
+  const marks = statements.filter((sql) => sql.startsWith('update outbox_messages set published_at')).length;
+  expect(marks).toBeGreaterThan(0);
+  expect(marks).toBeLessThanOrEqual(10); // exact coalescing depends on queue response times; the deterministic test covers two marks for ten promptly completed calls
+  const received = firstDeliveries(await pollForAllEvents(b.queues.events, ids));
+  expect(new Set(received.map((e) => e.eventId))).toEqual(new Set(ids));
+  for (const events of groupBy(received, (e) => e.aggregateId).values()) {
+    expect(events.map((e) => e.data.walletVersion)).toEqual(range(10).map((i) => i + 1));
+  }
 });

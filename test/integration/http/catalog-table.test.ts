@@ -13,12 +13,14 @@ import { insertTransaction, insertWallet, transactionRow } from '../schema/_rows
 
 let main: Promise<Suite> | undefined;
 let strict: Promise<Suite> | undefined;
+let overloaded: Promise<Suite> | undefined;
+const overloadedSuite = () => (overloaded ??= bootSuite({ instances: 1, env: { APP_ROLES: 'http', DB_POOL_MAX: '1', DB_QUEUE_MAX: '1', DB_QUEUE_WAIT_MS: '40', LOCK_TIMEOUT_MS: '2000' } }));
 // One instance with a pool of proxies in front of Postgres, a lock timeout of a second and one place in the queue of a wallet.
 const mainSuite = () => (main ??= bootSuite({ instances: 1, proxies: true, env: { LOCK_TIMEOUT_MS: '1000', WALLET_MAX_QUEUE: '1' } }));
 // One whose statements may take 1 ms: a statement that has to wait for a lock is cancelled by the statement timeout before the lock timeout.
 const strictSuite = () => (strict ??= bootSuite({ instances: 1, env: { STATEMENT_TIMEOUT_MS: '1' } }));
 afterAll(async () => {
-  for (const booting of [main, strict]) await (await booting?.catch(() => undefined))?.stop();
+  for (const booting of [main, strict, overloaded]) await (await booting?.catch(() => undefined))?.stop();
 });
 
 interface Answer {
@@ -90,6 +92,21 @@ const PROVOKE: Record<ErrorCode, Provoke | { why: string }> = {
     } finally {
       await hold.release();
       await Promise.all(sent); // the two that waited finish before the next row starts
+    }
+  },
+  SERVICE_BUSY: async () => {
+    const s = await overloadedSuite();
+    const [a, b] = [await openWallet(s.apis[0]!, '10.00'), await openWallet(s.apis[0]!, '10.00')];
+    const held = await holdRowLock(s.db.url, 'wallets', a.id);
+    const owner = submit(s, bet(a, '1.00', `c-${uuid()}`));
+    try {
+      await pollUntil(() => waiting(s), { timeoutMs: 5000, intervalMs: 10, description: 'the request to hold the single database slot' });
+      const response = await submit(s, bet(b, '1.00', `c-${uuid()}`));
+      expect((await s.apis[0]!.health('ready')).status).toBe(200);
+      return response;
+    } finally {
+      await held.release();
+      expect((await owner).status).toBe(201);
     }
   },
   DEPENDENCY_UNAVAILABLE: async (s) => {

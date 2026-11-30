@@ -44,8 +44,10 @@ export class Finalizer {
         await this.d.transactions.finalize(tx, row, { resultBalance: wallet.balance });
         await this.d.ledger.insert(tx, WalletLedgerEntry.create({ id: this.d.ids.next(), walletId: wallet.id, transactionId: row.id, line: moved.line, createdAt: now }));
         await this.d.wallets.updateBalance(tx, wallet, version);
-        await this.d.outbox.insert(tx, WagerTransactionProcessed.from(row, { balance: wallet.balance, walletVersion: wallet.version }, context()));
-        await this.d.outbox.insert(tx, WalletBalanceChanged.from({ walletId: wallet.id, transactionId: row.id, line: moved.line }, context()));
+        await this.d.outbox.insertMany(tx, [
+          WagerTransactionProcessed.from(row, { balance: wallet.balance, walletVersion: wallet.version }, context()),
+          WalletBalanceChanged.from({ walletId: wallet.id, transactionId: row.id, line: moved.line }, context()),
+        ]);
         result = { status: 'PROCESSED', balance: wallet.balance.toJSON() };
         break;
       }

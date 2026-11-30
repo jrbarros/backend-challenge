@@ -29,6 +29,49 @@ const SQS_BATCH_ENTRIES = 10; // what one SendMessageBatch takes
 const ERROR_BACKOFF_MIN_MS = 200;
 const ERROR_BACKOFF_MAX_MS = 5_000;
 const NOTHING_PUBLISHED = 'nothing published'; // what the loop remembers of a cycle that sent nothing, so it is said once
+const ACK_WAIT_MS = 5;
+
+// Coalesce promptly completed sends, but let a fast wallet go on while another SQS call is slow.
+// Workers await their acknowledgement: no more than `parallelism` calls can be sent and unmarked at once.
+class Acknowledgements {
+  private readonly pending: { outcome: SendOutcome; resolve(): void; reject(error: unknown): void }[] = [];
+  private timer?: ReturnType<typeof setTimeout>;
+  private marking = false;
+
+  constructor(private readonly parallelism: number, private readonly record: (outcome: SendOutcome) => Promise<void>) {}
+
+  add(outcome: SendOutcome): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      this.pending.push({ outcome, resolve, reject });
+      if (this.pending.length >= this.parallelism) this.flush();
+      else this.timer ??= setTimeout(() => this.flush(), ACK_WAIT_MS);
+    });
+  }
+
+  dispose(): void { clearTimeout(this.timer); }
+
+  private flush(): void {
+    if (this.marking) return;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    const entries = this.pending.splice(0, this.parallelism);
+    if (entries.length === 0) return;
+    this.marking = true;
+    const combined: SendOutcome = { successful: [], retry: [], permanent: [] };
+    for (const { outcome } of entries) {
+      combined.successful.push(...outcome.successful);
+      combined.retry.push(...outcome.retry);
+      combined.permanent.push(...outcome.permanent);
+    }
+    void this.record(combined).then(
+      () => { for (const entry of entries) entry.resolve(); },
+      (error) => { for (const entry of entries) entry.reject(error); },
+    ).finally(() => {
+      this.marking = false;
+      if (this.pending.length) this.flush();
+    });
+  }
+}
 
 export class OutboxPublisher {
   private stopping = false;
@@ -58,7 +101,11 @@ export class OutboxPublisher {
     if (events.length === 0) return result;
 
     const groups = new Map<string, ClaimedEvent[]>();
-    for (const event of events) groups.set(event.aggregateId, [...(groups.get(event.aggregateId) ?? []), event]); // already in (aggregate, seq) order
+    for (const event of events) {
+      const group = groups.get(event.aggregateId);
+      if (group) group.push(event);
+      else groups.set(event.aggregateId, [event]);
+    } // already in (aggregate, seq) order
     // Whole aggregates are packed into calls of up to ten entries, which is what SendMessageBatch takes. The events of an aggregate are never
     // split across two calls, so their order is the order inside one call; and with many wallets a call is not spent on one or two events.
     const calls: ClaimedEvent[][] = [];
@@ -67,19 +114,40 @@ export class OutboxPublisher {
       if (last && last.length + group.length <= SQS_BATCH_ENTRIES) last.push(...group);
       else calls.push([...group]);
     }
+    const acknowledgements = new Acknowledgements(t.outboxParallelism, (outcome) => this.mark(outcome, token, result));
     let next = 0;
+    let failed = false;
     const worker = async () => {
-      for (let i = next++; i < calls.length; i = next++) await this.sendAndMark(calls[i]!, token, result);
+      try {
+        for (let i = next++; i < calls.length && !failed; i = next++) {
+          await acknowledgements.add(await this.send(calls[i]!));
+        }
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     };
-    // the calls run at the same time, a few at a time
-    await Promise.all(Array.from({ length: Math.min(t.outboxParallelism, calls.length) }, worker));
+    try {
+      // Wait for all in-flight sends and known acknowledgements even if another worker failed. Remaining leased events recover on expiry.
+      const sent = await Promise.allSettled(Array.from({ length: Math.min(t.outboxParallelism, calls.length) }, worker));
+      const failure = sent.find((outcome) => outcome.status === 'rejected');
+      if (failure?.status === 'rejected') throw failure.reason;
+    } finally {
+      acknowledgements.dispose();
+    }
     return result;
   }
 
-  private async sendAndMark(call: ClaimedEvent[], token: string, result: CycleResult): Promise<void> {
+  private async send(call: ClaimedEvent[]): Promise<SendOutcome> {
     const started = performance.now();
-    const outcome: SendOutcome = await this.d.sender.send(call);
-    this.d.metrics.outboxBatchSend.observe((performance.now() - started) / 1000);
+    try {
+      return await this.d.sender.send(call);
+    } finally {
+      this.d.metrics.outboxBatchSend.observe((performance.now() - started) / 1000);
+    }
+  }
+
+  private async mark(outcome: SendOutcome, token: string, result: CycleResult): Promise<void> {
     // sent and not yet marked: the window in which a crash leaves a duplicate for the next owner of the lease
     if (outcome.successful.length > 0) this.d.faults.hit('crash_after_send_before_mark');
 

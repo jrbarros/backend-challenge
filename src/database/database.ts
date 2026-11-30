@@ -8,6 +8,7 @@ import { classifySqlState } from '../shared/sqlstate';
 import { DbError, isDatabaseError, toDbError } from './db-error';
 import { ENTITIES } from './entities';
 import { createOrm } from './orm';
+import { DatabaseAdmission, type AdmissionState } from './admission';
 
 // SQL with `?` placeholders, bound as parameters on the connection of the transaction. A `?` never appears inside a literal.
 export interface Tx {
@@ -36,6 +37,7 @@ export interface DatabaseOptions {
   // Called for every failure that says the database is not there (DbError of kind TRANSIENT_INFRA) from a transaction or a read: what feeds the
   // circuit breaker. Not for a rule of the schema, a lock that did not come or a deadlock: those are answers of a database that is working.
   onInfraFailure?: () => void;
+  admission?: { maxQueue: number; maxWaitMs: number; onChange?: (state: AdmissionState) => void; onReject?: () => void };
 }
 
 const MAX_ATTEMPTS = 3; // a transaction picked as a deadlock victim is run again, new, this many times in all
@@ -53,10 +55,17 @@ class KnexTx implements Tx {
 }
 
 export class Database implements Reader {
+  private readonly admission?: DatabaseAdmission;
   private constructor(
     private readonly orm: Awaited<ReturnType<typeof createOrm>>,
     private readonly o: DatabaseOptions,
-  ) {}
+  ) {
+    if (o.admission) this.admission = new DatabaseAdmission({ maxInFlight: o.poolMax, ...o.admission });
+  }
+
+  private admit<T>(fn: () => Promise<T>): Promise<T> {
+    return this.admission ? this.admission.run(fn) : fn();
+  }
 
   // Does not connect: the pool does it on first use, so a process that starts while Postgres is down stays alive.
   static async create(o: DatabaseOptions): Promise<Database> {
@@ -81,6 +90,10 @@ export class Database implements Reader {
   // One transaction. The first statement sets lock, statement and idle-in-transaction timeouts for it alone. An error that is not the
   // database's (a business error, a domain error) passes through as it is; the database's are DbErrors.
   async transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.admit(() => this.transact(fn));
+  }
+
+  private async transact<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       // What the callback itself threw is the cause. On a frozen or dead connection the rollback that knex then tries fails too, and the error
       // that comes out of `transactional` is the one of that rollback ("Transaction query already complete"), which says nothing.
@@ -112,11 +125,13 @@ export class Database implements Reader {
 
   // One statement on the pool, no transaction.
   async read<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
-    try {
-      return (await this.orm.em.getKnex().raw(sql, params as never[])).rows as T[];
-    } catch (error) {
-      throw this.seen(toDbError(error));
-    }
+    return this.admit(async () => {
+      try {
+        return (await this.orm.em.getKnex().raw(sql, params as never[])).rows as T[];
+      } catch (error) {
+        throw this.seen(toDbError(error));
+      }
+    });
   }
 
   query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -125,11 +140,13 @@ export class Database implements Reader {
 
   // The read side through the ORM: an entity manager of its own for the call, and the database's errors seen as DbError like everywhere else.
   async reading<T>(fn: (em: EntityManager) => Promise<T>): Promise<T> {
-    try {
-      return await fn(this.orm.em.fork());
-    } catch (error) {
-      throw isDatabaseError(error) ? this.seen(toDbError(error)) : error;
-    }
+    return this.admit(async () => {
+      try {
+        return await fn(this.orm.em.fork());
+      } catch (error) {
+        throw isDatabaseError(error) ? this.seen(toDbError(error)) : error;
+      }
+    });
   }
 
   // An entity manager of its own, for the read side.
@@ -167,6 +184,7 @@ export class Database implements Reader {
   }
 
   async close(): Promise<void> {
+    this.admission?.close();
     await this.orm.close();
   }
 }

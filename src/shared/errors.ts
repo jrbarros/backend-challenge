@@ -23,6 +23,7 @@ export type ErrorCode =
   | 'DEPENDENCY_UNAVAILABLE'
   | 'TRANSIENT_DB_ERROR'
   | 'WALLET_BUSY'
+  | 'SERVICE_BUSY'
   | 'INTERNAL_INVARIANT_VIOLATION'
   | 'INTERNAL_ERROR';
 
@@ -52,6 +53,7 @@ export const ERROR_CATALOG: Record<ErrorCode, CatalogEntry> = {
   DEPENDENCY_UNAVAILABLE: later,
   TRANSIENT_DB_ERROR: later,
   WALLET_BUSY: later,
+  SERVICE_BUSY: later,
   INTERNAL_INVARIANT_VIOLATION: bad(500),
   INTERNAL_ERROR: bad(500),
 };

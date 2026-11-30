@@ -28,6 +28,7 @@ export const ERROR_CLASS: Record<ErrorCode, ErrorClass> = {
   INTERNAL_INVARIANT_VIOLATION: 'PERMANENT', // its FAILED row was written by the use case: a redelivery would only find it
   LOCK_TIMEOUT: 'TRANSIENT',
   WALLET_BUSY: 'TRANSIENT',
+  SERVICE_BUSY: 'TRANSIENT',
   TRANSIENT_DB_ERROR: 'TRANSIENT',
   DEPENDENCY_UNAVAILABLE: 'TRANSIENT',
   INTERNAL_ERROR: 'UNKNOWN',

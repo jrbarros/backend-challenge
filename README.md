@@ -149,6 +149,8 @@ Everything is an environment variable, read and checked once at the start: a wro
 | `IDLE_IN_TRANSACTION_TIMEOUT_MS` | 15000 | how long the server keeps a transaction that says nothing |
 | `DB_POOL_MAX` | 10 | connections of one instance |
 | `DB_ACQUIRE_TIMEOUT_MS` | 3000 | how long a request waits for a connection of the pool (then 503 `DEPENDENCY_UNAVAILABLE`) |
+| `DB_QUEUE_MAX` | 64 | operations that may wait for the main database pool in one instance |
+| `DB_QUEUE_WAIT_MS` | 100 | maximum wait before entering the main database pool (then 503 SERVICE_BUSY; does not open the breaker) |
 | `OUTBOX_DB_POOL_MAX` | 3 | connections the publisher of one instance has of its own, apart from the pool of the requests |
 | `WALLET_MAX_IN_FLIGHT` | 1 | transactions of one wallet that run at the same time in one instance |
 | `WALLET_MAX_QUEUE` | 200 | requests of one wallet that may wait their turn in one instance |
@@ -185,3 +187,11 @@ src/modules/auth        the port and the guard that refuses nobody
 src/shared              Money, the error catalog, the logger, the retry policies
 test/                   support (the harness), integration, concurrency, chaos, load, meta
 ```
+
+## Overload and grouped writes
+
+The main database pool admits at most `DB_POOL_MAX` operations at a time across HTTP, consumer and worker work. Up to `DB_QUEUE_MAX` operations may wait, for at most `DB_QUEUE_WAIT_MS`. Overflow or expiry answers `503 SERVICE_BUSY` with `Retry-After: 1`; no deferred operation executes after that refusal and the database circuit breaker remains closed. An admitted transaction keeps its existing lock, statement and driver timeouts. The publisher has its own pool and health probes use dedicated connections.
+
+`database_admission_active`, `database_admission_queued` and `database_admission_rejected_total` show saturation before the pool. Events of a balance change are inserted together in the financial transaction. The publisher coalesces completed SQS calls for up to 5 ms, without holding fast calls behind a slow one; a crash can leave up to OUTBOX_PARALLELISM sent calls to be redelivered. See `docs/adr/0012-batched-writes-and-database-admission.md`.
+
+Measured results, rejected variants and validation: `docs/PERFORMANCE-BATCHING.md`.

@@ -47,6 +47,9 @@ export class AppMetrics {
     buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
     registers: [this.registry],
   });
+  readonly databaseActive = this.gauge('database_admission_active', 'Operations admitted to the main database pool');
+  readonly databaseQueued = this.gauge('database_admission_queued', 'Operations waiting for admission to the main database pool');
+  readonly databaseRejected = this.counter('database_admission_rejected_total', 'Operations refused before entering the main database pool');
   readonly breakerOpen = this.gauge('circuit_breaker_open', '1 while the circuit breaker of the database is open');
   readonly reconciliationMismatches = this.counter('reconciliation_mismatch_total', 'Reconciliations that found a wallet that does not add up');
   private readonly pendingResolutions = this.counter('pending_resolved_total', 'Looks of the worker at a transaction waiting for its reference, by how they ended', ['outcome']);

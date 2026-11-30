@@ -17,7 +17,17 @@ needs('submit', 'consumer', 'outbox', 'worker', 'metrics')('C-4 three instances 
   const wallets = await Promise.all(range(30).map((i) => openWallet(apis[i % 3]!, '1000.00')));
 
   // 10 BET of 1.00 over HTTP and 10 over SQS for each wallet: 300 + 300 operations, mixed
-  const http = wallets.flatMap((w, wi) => range(10).map((k) => apis[(wi + k) % 3]!.submit(bet(w, '1.00', `c4-http-${run}-${wi}-${k}`))));
+  // This is a burst larger than the bounded admission queue. A provider retries overload with the same key; every accepted effect is still checked below.
+  const http = wallets.flatMap((w, wi) => range(10).map(async (k) => {
+    const body = bet(w, '1.00', `c4-http-${run}-${wi}-${k}`);
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const response = await apis[(wi + k + attempt) % 3]!.submit(body);
+      if (response.status !== 503) return response;
+      expect([response.body.errorCode, response.body.retryable, response.headers.get('retry-after')]).toEqual(['SERVICE_BUSY', true, '1']);
+      await Bun.sleep(50 + (wi % 10) * 5);
+    }
+    throw new Error('admission never recovered for the same request');
+  }));
   const sqs = wallets.flatMap((w, wi) => range(10).map((k) => sendWagerMessage(queues, wagerMessage(bet(w, '1.00', `c4-sqs-${run}-${wi}-${k}`)))));
   const [responses] = await Promise.all([Promise.all(http), Promise.all(sqs)]);
   expect(responses.filter((r) => r.status !== 201)).toEqual([]);

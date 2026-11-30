@@ -74,7 +74,7 @@ needs('submit', 'consumer', 'outbox', 'worker')('C-8 restart under load ends con
   await first!.restart();
   await Bun.sleep(5_000);
   const exits = await Promise.all(cluster.instances.map((i) => i.kill('SIGTERM'))); // a graceful stop of every instance
-  expect(exits).toEqual(cluster.instances.map(() => ({ exitCode: 0, signalCode: null })));
+  expect(exits, cluster.instances.map((i) => i.logs().split('\n').slice(-12).join('\n')).join('\n')).toEqual(cluster.instances.map(() => ({ exitCode: 0, signalCode: null })));
   await Promise.all(cluster.instances.map((i) => i.restart()));
   cluster.assertDistinctProcesses();
   await load;

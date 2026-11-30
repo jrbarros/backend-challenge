@@ -32,6 +32,8 @@ export interface Timings {
   idleInTransactionTimeoutMs: number;
   dbPoolMax: number;
   dbAcquireTimeoutMs: number;
+  dbQueueMax: number;
+  dbQueueWaitMs: number;
   outboxDbPoolMax: number; // connections of the publisher, apart from the pool of the requests
   walletMaxInFlight: number;
   walletMaxQueue: number;
@@ -87,6 +89,8 @@ const TIMINGS: [Exclude<keyof Timings, 'outboxRequestTimeoutMs'>, string, number
   ['idleInTransactionTimeoutMs', 'IDLE_IN_TRANSACTION_TIMEOUT_MS', 15_000, 'how long the server keeps a transaction that says nothing'],
   ['dbPoolMax', 'DB_POOL_MAX', 10, 'connections of one instance'],
   ['dbAcquireTimeoutMs', 'DB_ACQUIRE_TIMEOUT_MS', 3_000, 'how long a request waits for a connection of the pool (then 503 `DEPENDENCY_UNAVAILABLE`)'],
+  ['dbQueueMax', 'DB_QUEUE_MAX', 64, 'operations that may wait for the main database pool in one instance'],
+  ['dbQueueWaitMs', 'DB_QUEUE_WAIT_MS', 100, 'maximum wait before entering the main database pool (then 503 SERVICE_BUSY; does not open the breaker)'],
   ['outboxDbPoolMax', 'OUTBOX_DB_POOL_MAX', 3, 'connections the publisher of one instance has of its own, apart from the pool of the requests'],
   ['walletMaxInFlight', 'WALLET_MAX_IN_FLIGHT', 1, 'transactions of one wallet that run at the same time in one instance'],
   ['walletMaxQueue', 'WALLET_MAX_QUEUE', 200, 'requests of one wallet that may wait their turn in one instance'],

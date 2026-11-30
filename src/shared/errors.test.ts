@@ -21,6 +21,7 @@ const EXPECTED: Record<ErrorCode, [number, boolean, number | undefined]> = {
   DEPENDENCY_UNAVAILABLE: [503, true, 1],
   TRANSIENT_DB_ERROR: [503, true, 1],
   WALLET_BUSY: [503, true, 1],
+  SERVICE_BUSY: [503, true, 1],
   INTERNAL_INVARIANT_VIOLATION: [500, false, undefined],
   INTERNAL_ERROR: [500, false, undefined],
 };
