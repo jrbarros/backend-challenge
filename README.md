@@ -48,7 +48,7 @@ Medida com uma instância que só atende HTTP, a segunda mudança levou a median
 cp .env.example .env        # o .env não é commitado
 ```
 
-O `.env` guarda a senha do dono do banco, que roda as migrações e mais nada, e a senha de `wagering_app`, a role com que o serviço se conecta. Os valores do exemplo servem para uma máquina local. O mesmo arquivo define `APP_PORTS`, a faixa de portas das réplicas: o exemplo traz `8080-8082`, uma porta para cada uma das três réplicas deste guia. Com a faixa do tamanho do número de réplicas, as portas são sempre as mesmas; com uma faixa maior, o Docker a percorre a cada subida e as portas mudam (`docker compose ps` diz quais são). Para mais réplicas, ou se essas portas estiverem ocupadas, mude a faixa. `LOCALSTACK_PORT` (4566) muda a porta da fila.
+O `.env` guarda a senha do dono do banco, que roda as migrações e mais nada, e a senha de `wagering_app`, a role com que o serviço se conecta. Os valores do exemplo servem para uma máquina local. O mesmo arquivo define `APP_PORTS`, a faixa de portas das réplicas: o exemplo traz `8080-8082`, uma porta para cada uma das três réplicas deste guia. Com a faixa do tamanho do número de réplicas, as portas são sempre as mesmas; com uma faixa maior, o Docker pode dar outras portas da faixa a cada subida: no servidor em que este guia foi seguido (Docker 29) as réplicas foram de 8080 a 8082 para 8083 a 8085, e depois para 8086 a 8088 (`docker compose ps` diz quais são). Para mais réplicas, ou se essas portas estiverem ocupadas, mude a faixa. `LOCALSTACK_PORT` (4566) muda a porta da fila.
 
 ### 3. Subir a pilha
 
@@ -93,7 +93,7 @@ As migrações novas rodam nessa subida, antes das réplicas. O banco e os dados
 
 ### Se não subir
 
-- **Uma porta está ocupada.** Defina `APP_PORTS` ou `LOCALSTACK_PORT` no `.env` e suba de novo.
+- **Uma porta está ocupada.** Mude `APP_PORTS` ou `LOCALSTACK_PORT` no `.env` e suba de novo.
 - **A senha de `wagering_app` foi trocada depois da primeira subida.** A role recebe a senha quando roda a migração que a cria. Troque com `ALTER ROLE wagering_app PASSWORD '...'` como o dono, ou jogue os dados fora com `docker compose down -v`.
 - **O PostgreSQL recusa o diretório de dados.** O banco é PostgreSQL 19. Um volume deixado por uma versão anterior desta pilha, que usava PostgreSQL 16, impede a subida: a partir da 18 a imagem guarda os dados num diretório da própria versão principal e recusa os arquivos de outra. `docker compose down -v` remove esse volume, com o que ele tem.
 
