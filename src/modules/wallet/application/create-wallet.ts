@@ -1,12 +1,12 @@
 // Opening a wallet. With money, the OPENING transaction (internal, with its own key per wallet), its CREDIT entry at version 1 from zero and
-// the event of the balance go in the same transaction as the wallet, so a wallet never exists with a balance that has no entry behind it
+// its two events go in the same transaction as the wallet, so a wallet never exists with a balance that has no entry behind it
 // (the deferred check of the schema would refuse it anyway). Opened at zero it has none of these.
 import type { Database } from '../../../database/database';
 import { DbError } from '../../../database/db-error';
 import type { Money, MoneyProps } from '../../../shared/domain/money';
 import { AppError } from '../../../shared/errors';
 import type { Clock, IdGenerator } from '../../../shared/ports';
-import { WalletBalanceChanged } from '../../messaging/domain/events';
+import { type EventContext, WagerTransactionProcessed, WalletBalanceChanged } from '../../messaging/domain/events';
 import type { OutboxRepository } from '../../messaging/infrastructure/outbox.repository';
 import { openingHash } from '../../wagering/domain/idempotency';
 import { WagerTransaction } from '../../wagering/domain/wager-transaction';
@@ -46,8 +46,13 @@ export class CreateWallet {
         opening.markProcessed(undefined, now);
         await this.transactions.insertProcessedOpening(tx, opening, wallet.balance);
         await this.ledger.insert(tx, WalletLedgerEntry.create({ id: this.ids.next(), walletId: wallet.id, transactionId: opening.id, line, createdAt: now }));
-        // the balance changed, so the one event of an opening is WalletBalanceChanged; it is not a transaction of a provider, so no Processed
-        await this.outbox.insert(tx, WalletBalanceChanged.from({ walletId: wallet.id, transactionId: opening.id, line }, { eventId: this.ids.next(), correlationId: ctx.correlationId, causationId: opening.id, occurredAt: now }));
+        // an applied transaction that changed the balance: the two events of a BET or a WIN, in their order (the statement asks for Processed
+        // for any applied transaction, and names no exception for the internal one)
+        const context = (): EventContext => ({ eventId: this.ids.next(), correlationId: ctx.correlationId, causationId: opening.id, occurredAt: now });
+        await this.outbox.insertMany(tx, [
+          WagerTransactionProcessed.from(opening, { balance: wallet.balance, walletVersion: wallet.version }, context()),
+          WalletBalanceChanged.from({ walletId: wallet.id, transactionId: opening.id, line }, context()),
+        ]);
       });
     } catch (error) {
       if (error instanceof DbError && error.sqlstate === '23505' && error.constraint === 'uq_wallet_player_currency') throw new AppError('WALLET_ALREADY_EXISTS');

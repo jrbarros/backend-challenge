@@ -41,7 +41,7 @@ const rowsOf = async (walletId: string) => {
   return {
     transactions: await n(`select count(*) as n from wager_transactions where wallet_id = $1 and kind <> 'OPENING'`),
     ledger: await n(`select count(*) as n from wallet_ledger_entries where wallet_id = $1 and direction = 'DEBIT'`),
-    events: await n(`select count(*) as n from outbox_messages where aggregate_id = $1 and event_type <> 'WalletBalanceChanged'`),
+    events: await n(`select count(*) as n from outbox_messages where aggregate_id = $1 and event_type <> 'WalletBalanceChanged' and payload->'data'->>'kind' is distinct from 'OPENING'`),
     inbox: await n(`select count(*) as n from inbox_messages where message_id like 'msg-fault-%' and message_id like '%' || substr($1, 1, 8)`),
     balance: Number((await owner.query<{ balance: string }>('select balance from wallets where id = $1', [walletId]))[0]!.balance),
   };

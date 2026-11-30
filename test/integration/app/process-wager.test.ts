@@ -243,7 +243,7 @@ for (const table of ['outbox_messages', 'wallet_ledger_entries', 'wallets']) {
     }
     expect(await count('wager_transactions', 'external_transaction_id', bet.externalTransactionId)).toBe(0);
     expect(await entries(owner, w.id, 'DEBIT')).toHaveLength(0);
-    expect(await count('outbox_messages', 'aggregate_id', w.id)).toBe(1); // only the opening's
+    expect(await count('outbox_messages', 'aggregate_id', w.id)).toBe(2); // only the two of the opening
     expect(await balanceOf(w.id)).toEqual({ balance: '100.00', version: 1 });
     expect(status(await useCase.execute(bet, CTX))).toEqual(['PROCESSED', undefined, '90.00', false]);
   });
@@ -268,7 +268,7 @@ for (const table of ['wager_transactions', 'wallet_ledger_entries', 'wallets', '
     }
     expect(await balanceOf(w.id)).toEqual({ balance: '100.00', version: 1 });
     expect(await entries(owner, w.id, 'DEBIT')).toHaveLength(0);
-    expect(await count('outbox_messages', 'aggregate_id', w.id)).toBe(1); // only the opening event
+    expect(await count('outbox_messages', 'aggregate_id', w.id)).toBe(2); // only the two events of the opening
     const [row] = await owner.query<{ status: string }>('select status from wager_transactions where wallet_id = $1 and external_transaction_id = $2', [w.id, bet.externalTransactionId]);
     expect(row?.status).toBe('FAILED');
     await assertWalletConsistent(owner, w.id);

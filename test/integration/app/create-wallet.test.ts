@@ -1,5 +1,5 @@
-// Opening a wallet: the wallet, and when it opens with money the internal OPENING transaction, its CREDIT entry at version 1 and the event of the
-// balance, all in one transaction (README section 9).
+// Opening a wallet: the wallet, and when it opens with money the internal OPENING transaction, its CREDIT entry at version 1 and the two events
+// of an applied transaction that changed the balance, all in one transaction (README section 9).
 import { expect } from 'bun:test';
 import { OutboxRepository } from '../../../src/modules/messaging/infrastructure/outbox.repository';
 import { CreateWallet } from '../../../src/modules/wallet/application/create-wallet';
@@ -25,7 +25,7 @@ const service = async (ids: IdGenerator = uuidV7) => {
 };
 const refused = async (promise: Promise<unknown>) => (await promise.then(() => undefined, (e: unknown) => e)) as AppError;
 
-needs('schema')('a wallet opened with 1000.00 has version 1, the OPENING transaction, the CREDIT entry from zero and the event of the balance', async () => {
+needs('schema')('a wallet opened with 1000.00 has version 1, the OPENING transaction, the CREDIT entry from zero and the two events of an applied transaction', async () => {
   const { owner } = await app();
   const playerId = uuid();
   const created = await (await service()).execute({ playerId, initialBalance: money('1000.00') }, { correlationId: 'corr-1' });
@@ -37,9 +37,11 @@ needs('schema')('a wallet opened with 1000.00 has version 1, the OPENING transac
   expect(opening).toMatchObject({ kind: 'OPENING', status: 'PROCESSED', provider_id: 'internal', external_transaction_id: `opening:${created.id}`, amount: '1000.00', currency: 'BRL', result_balance_amount: '1000.00', result_balance_currency: 'BRL', player_id: playerId });
   const [entry] = await entries(owner, created.id);
   expect(entry).toMatchObject({ direction: 'CREDIT', amount: '1000.00', balance_before: '0.00', balance_after: '1000.00', wallet_version: 1, transaction_id: opening!.id });
-  const events = await owner.query<{ event_type: string; aggregate_id: string; payload: { correlationId: string; causationId: string; data: { walletVersion: number; direction: string; transactionId: string } } }>('select event_type, aggregate_id, payload from outbox_messages where aggregate_id = $1', [created.id]);
-  expect(events).toHaveLength(1); // the balance changed: that is the one event of an opening (it is not a transaction of a provider)
-  expect([events[0]!.event_type, events[0]!.payload.correlationId, events[0]!.payload.causationId, events[0]!.payload.data.walletVersion, events[0]!.payload.data.direction, events[0]!.payload.data.transactionId]).toEqual(['WalletBalanceChanged', 'corr-1', opening!.id as string, 1, 'CREDIT', opening!.id as string]);
+  const events = await owner.query<{ event_type: string; payload: { correlationId: string; causationId: string; data: Record<string, unknown> } }>('select event_type, payload from outbox_messages where aggregate_id = $1 order by seq', [created.id]);
+  // the statement asks for WagerTransactionProcessed for any applied transaction: an OPENING is one, so it has the two events of a BET, in their order
+  expect(events.map((e) => [e.event_type, e.payload.correlationId, e.payload.causationId])).toEqual([['WagerTransactionProcessed', 'corr-1', opening!.id as string], ['WalletBalanceChanged', 'corr-1', opening!.id as string]]);
+  expect(events[0]!.payload.data).toMatchObject({ transactionId: opening!.id, providerId: 'internal', externalTransactionId: `opening:${created.id}`, walletId: created.id, playerId, kind: 'OPENING', status: 'PROCESSED', money: { amount: '1000.00', currency: 'BRL' }, balance: { amount: '1000.00', currency: 'BRL' }, walletVersion: 1 });
+  expect(events[1]!.payload.data).toMatchObject({ walletVersion: 1, direction: 'CREDIT', transactionId: opening!.id });
   await assertWalletConsistent(owner, created.id);
 });
 
@@ -81,12 +83,12 @@ needs('schema')('opening is one transaction: when the ledger refuses, the wallet
   expect((await create.execute({ playerId, initialBalance: money('50.00') }, { correlationId: 'c' })).version).toBe(1); // and the player can try again
 });
 
-needs('schema')('the ids come from the generator: the wallet, the OPENING transaction, the entry and the event each get their own', async () => {
+needs('schema')('the ids come from the generator: the wallet, the OPENING transaction, the entry and the two events each get their own', async () => {
   const { owner } = await app();
   let n = 0;
   const ids: IdGenerator = { next: () => `00000000-0000-7000-8000-${String(++n + 900_000_000_000).padStart(12, '0')}` };
   const created = await (await service(ids)).execute({ playerId: uuid(), initialBalance: money('1.00') }, { correlationId: 'c' });
   expect(created.id).toMatch(/^00000000-0000-7000-8000-9000000000\d\d$/);
   const rows = await owner.query<{ id: string }>(`select id from wager_transactions where wallet_id = $1 union all select id from wallet_ledger_entries where wallet_id = $1 union all select id from outbox_messages where aggregate_id = $1`, [created.id]);
-  expect(new Set([created.id, ...rows.map((r) => r.id)]).size).toBe(4);
+  expect(new Set([created.id, ...rows.map((r) => r.id)]).size).toBe(5);
 });
