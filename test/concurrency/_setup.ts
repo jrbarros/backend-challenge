@@ -1,8 +1,8 @@
 // What every spec of this folder runs on: the infrastructure, a database cloned from the migrations template, a queue set and a cluster of
 // real app processes wired to them (the env contract of TEST-DESIGN section 3). It starts on first use, so a spec that is skipped for a
 // missing capability costs nothing and needs no app.
-import { afterAll } from 'bun:test';
-import { ApiClient, type WalletView } from '../support/api-client';
+import { afterAll, expect } from 'bun:test';
+import { ApiClient, type ApiResponse, type WalletView } from '../support/api-client';
 import { APP_ROLE_PASSWORD, appUrl } from '../support/app-role';
 import { money, type SubmitBody, uuid, wagerBody } from '../support/builders';
 import { assertEntryExists, type Cluster, startCluster } from '../support/cluster';
@@ -140,5 +140,18 @@ export async function openWallet(api: ApiClient, balance: string): Promise<Walle
 }
 
 export const bet = (w: WalletView, amount: string, externalId: string): SubmitBody => wagerBody({ wallet: w, kind: 'BET', amount, externalId });
+
+// A provider under overload. A burst larger than the admission queue of an instance is refused in part, by design (ADR 0012): the 503
+// SERVICE_BUSY is asked again with the same key, at the next instance, until the request is taken. Any other answer comes back as it is, so
+// the spec still sees every effect, and a request that was refused and applied all the same would come back as a replay and fail it.
+export async function submitThroughOverload(apis: ApiClient[], first: number, body: SubmitBody, pauseMs = 50): Promise<ApiResponse> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const response = await apis[(first + attempt) % apis.length]!.submit(body);
+    if (response.status !== 503) return response;
+    expect([response.body.errorCode, response.body.retryable, response.headers.get('retry-after')]).toEqual(['SERVICE_BUSY', true, '1']);
+    await Bun.sleep(pauseMs);
+  }
+  throw new Error('admission never recovered for the same request');
+}
 export const refundOf = (b: SubmitBody): SubmitBody => ({ ...b, kind: 'REFUND', externalTransactionId: `${b.externalTransactionId}-refund`, referenceExternalTransactionId: b.externalTransactionId });
 export const rollbackOf = (b: SubmitBody): SubmitBody => ({ ...b, kind: 'ROLLBACK', externalTransactionId: `${b.externalTransactionId}-rollback`, referenceExternalTransactionId: b.externalTransactionId });

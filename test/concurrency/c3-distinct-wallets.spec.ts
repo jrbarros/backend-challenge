@@ -5,7 +5,7 @@ import { needs } from '../support/caps';
 import { entries } from '../support/db-queries';
 import { assertWalletConsistent } from '../support/invariants';
 import { holdRowLock } from '../support/sql';
-import { bet, openWallet, useSuite } from './_setup';
+import { bet, openWallet, submitThroughOverload, useSuite } from './_setup';
 
 const suite = useSuite();
 
@@ -16,11 +16,13 @@ needs('submit')('C-3 20 wallets x 10 operations in parallel end with exact balan
   // per wallet: 5 BET of 3.00 and 5 WIN of 2.00, so 100.00 - 15.00 + 10.00 = 95.00, whatever the order they meet the lock in
   const calls = wallets.flatMap((w, wi) =>
     range(10).map((k) => ({
-      api: apis[(wi + k) % 3]!,
+      first: wi + k,
+      pauseMs: 50 + (wi % 10) * 5,
       body: k % 2 === 0 ? bet(w, '3.00', `c3-${run}-${wi}-${k}`) : wagerBody({ wallet: w, kind: 'WIN', amount: '2.00', externalId: `c3-${run}-${wi}-${k}` }),
     })),
   );
-  const res = await Promise.all(calls.map((c) => c.api.submit(c.body)));
+  // 200 requests at once are more than the admission queues take: what is refused as busy is asked again, and every effect is checked below
+  const res = await Promise.all(calls.map((c) => submitThroughOverload(apis, c.first, c.body, c.pauseMs)));
 
   expect(res.filter((r) => r.status !== 201)).toEqual([]);
   for (const w of wallets) {
