@@ -6,7 +6,7 @@
 // with `?` placeholders that bind as real parameters on the transaction's own connection. Not `em.getConnection().execute(...)`, which does
 // not use the transaction, and not `em.execute(...)`, which writes the values into the SQL text on the client. A `?` inside a SQL string
 // literal counts as a placeholder to knex: never write one.
-import { type EntitySchema, MikroORM } from '@mikro-orm/postgresql';
+import { type EntitySchema, MikroORM } from "@mikro-orm/postgresql";
 
 export interface CreateOrmOptions {
   databaseUrl: string;
@@ -29,21 +29,40 @@ export interface CreateOrmOptions {
 // would wait behind that query and time out too, for as long as there is traffic. A healthy client has no active query when it is idle.
 // shortcut: `_getActiveQuery` is private to pg 8 (`activeQuery` prints a deprecation warning, which broke "every line of the log is JSON");
 // if a later pg drops it the check turns itself off, and the breaker test that reads once more after a drop is what fails.
-const isReusable = (connection: unknown): boolean => (connection as { _getActiveQuery?: () => unknown })._getActiveQuery?.() == null;
+const isReusable = (connection: unknown): boolean =>
+  (connection as { _getActiveQuery?: () => unknown })._getActiveQuery?.() ==
+  null;
 
 // `connect: false`: a process that starts while Postgres is down must stay alive and answer 503 (X-1, X-4); the pool connects on first use.
 export function createOrm(o: CreateOrmOptions): Promise<MikroORM> {
   const connection: Record<string, unknown> = {};
   if (o.applicationName) connection.application_name = o.applicationName;
   if (o.queryTimeoutMs) connection.query_timeout = o.queryTimeoutMs;
-  if (o.connectTimeoutMs) connection.connectionTimeoutMillis = o.connectTimeoutMs;
+  if (o.connectTimeoutMs)
+    connection.connectionTimeoutMillis = o.connectTimeoutMs;
   return MikroORM.init({
     clientUrl: o.databaseUrl,
     entities: o.entities ?? [],
     discovery: { warnWhenNoEntities: false },
     allowGlobalContext: false, // every operation forks its own entity manager
-    pool: { min: 0, max: o.poolMax ?? 10, acquireTimeoutMillis: o.acquireTimeoutMs ?? 3000 },
-    driverOptions: { connection, pool: { validate: isReusable }, ...(o.onWarning ? { log: { warn: o.onWarning, error: o.onWarning, deprecate: o.onWarning } } : {}) },
+    pool: {
+      min: 0,
+      max: o.poolMax ?? 10,
+      acquireTimeoutMillis: o.acquireTimeoutMs ?? 3000,
+    },
+    driverOptions: {
+      connection,
+      pool: { validate: isReusable },
+      ...(o.onWarning
+        ? {
+            log: {
+              warn: o.onWarning,
+              error: o.onWarning,
+              deprecate: o.onWarning,
+            },
+          }
+        : {}),
+    },
     connect: false,
   });
 }

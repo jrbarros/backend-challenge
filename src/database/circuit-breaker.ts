@@ -9,7 +9,7 @@
 // The probe belongs to the breaker, on its own timer, so that an instance that does not consume still closes its own breaker. It must be
 // a connection of its own with its own time limit (Database.ping), never one from the pool: a frozen server would keep it for ever.
 // The cooldown starts at the minimum, doubles with every failed probe up to the maximum, and goes back to the minimum when it closes.
-export type BreakerState = 'closed' | 'open' | 'half-open';
+export type BreakerState = "closed" | "open" | "half-open";
 
 interface Waiter {
   resolve(): void;
@@ -17,7 +17,7 @@ interface Waiter {
 }
 
 export class CircuitBreaker {
-  private current: BreakerState = 'closed';
+  private current: BreakerState = "closed";
   private cooldown: number;
   private timer?: ReturnType<typeof setTimeout>;
   private epoch = 0; // grows each time the breaker closes: a probe that ends after that belongs to a closed chapter and is ignored
@@ -51,15 +51,15 @@ export class CircuitBreaker {
 
   // Opens it, and the probe comes after the cooldown. While it is open or half-open, more failures say nothing new: no second timer.
   reportInfraFailure(): void {
-    if (this.current !== 'closed' || this.disposed) return;
-    this.current = 'open';
+    if (this.current !== "closed" || this.disposed) return;
+    this.current = "open";
     this.o.onChange?.(true);
     this.schedule();
   }
 
   // A call that worked. While half-open the database has answered: it closes. While open it is only a call that was already running.
   reportSuccess(): void {
-    if (this.current === 'half-open') this.close();
+    if (this.current === "half-open") this.close();
   }
 
   // An immediate probe, for a handler that ran out of time (the database may be frozen): true if the database answered, and then an open
@@ -72,14 +72,14 @@ export class CircuitBreaker {
       this.reportInfraFailure();
       return false;
     }
-    if (this.current !== 'closed' && epoch === this.epoch) this.close();
+    if (this.current !== "closed" && epoch === this.epoch) this.close();
     return true;
   }
 
   // Resolves at once when closed, and when it closes otherwise. Rejects when the signal aborts: whoever waits for the database must also be
   // able to stop waiting.
   whenClosed(signal?: AbortSignal): Promise<void> {
-    if (this.current === 'closed') return Promise.resolve();
+    if (this.current === "closed") return Promise.resolve();
     if (signal?.aborted) return Promise.reject(abortReason(signal));
     return new Promise<void>((resolve, reject) => {
       const onAbort = () => {
@@ -88,12 +88,12 @@ export class CircuitBreaker {
       };
       const waiter: Waiter = {
         resolve: () => {
-          signal?.removeEventListener('abort', onAbort);
+          signal?.removeEventListener("abort", onAbort);
           resolve();
         },
         reject,
       };
-      signal?.addEventListener('abort', onAbort, { once: true });
+      signal?.addEventListener("abort", onAbort, { once: true });
       this.waiters.add(waiter);
     });
   }
@@ -105,12 +105,15 @@ export class CircuitBreaker {
   }
 
   private schedule(): void {
-    this.timer = setTimeout(() => void this.probeAfterCooldown(), this.cooldown);
+    this.timer = setTimeout(
+      () => void this.probeAfterCooldown(),
+      this.cooldown,
+    );
   }
 
   private async probeAfterCooldown(): Promise<void> {
     if (this.disposed) return;
-    this.current = 'half-open';
+    this.current = "half-open";
     const epoch = this.epoch;
     let answered = true;
     try {
@@ -118,20 +121,21 @@ export class CircuitBreaker {
     } catch {
       answered = false;
     }
-    if (this.disposed || epoch !== this.epoch || this.current !== 'half-open') return; // closed in the meantime, by a success or by probeNow
+    if (this.disposed || epoch !== this.epoch || this.current !== "half-open")
+      return; // closed in the meantime, by a success or by probeNow
     if (answered) {
       this.close();
       return;
     }
     this.cooldown = Math.min(this.cooldown * 2, this.o.maxCooldownMs);
-    this.current = 'open';
+    this.current = "open";
     this.schedule();
   }
 
   private close(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.current = 'closed';
+    this.current = "closed";
     this.cooldown = this.o.minCooldownMs;
     this.epoch++;
     this.o.onChange?.(false);
@@ -140,4 +144,5 @@ export class CircuitBreaker {
   }
 }
 
-const abortReason = (signal: AbortSignal): unknown => signal.reason ?? new DOMException('aborted', 'AbortError');
+const abortReason = (signal: AbortSignal): unknown =>
+  signal.reason ?? new DOMException("aborted", "AbortError");

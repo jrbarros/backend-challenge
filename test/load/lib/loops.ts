@@ -22,7 +22,8 @@ export async function runOpenLoop(o: {
   for (let i = 0; i < total; i++) {
     const intendedAt = start + i * interval;
     // a sleep may wake up a little early: sleep again for what is left. Behind schedule there is nothing to wait for, and it goes out at once.
-    for (let wait = intendedAt - now(); wait > 0; wait = intendedAt - now()) await sleep(wait);
+    for (let wait = intendedAt - now(); wait > 0; wait = intendedAt - now())
+      await sleep(wait);
     maxScheduleLagMs = Math.max(maxScheduleLagMs, now() - intendedAt);
     o.send(intendedAt).catch((error) => {
       if (!failed) [failed, failure] = [true, error];
@@ -32,7 +33,12 @@ export async function runOpenLoop(o: {
   return { sent: total, maxScheduleLagMs };
 }
 
-export async function runClosedLoop(o: { concurrency: number; durationMs: number; send: () => Promise<void>; now?: () => number }): Promise<{ sent: number }> {
+export async function runClosedLoop(o: {
+  concurrency: number;
+  durationMs: number;
+  send: () => Promise<void>;
+  now?: () => number;
+}): Promise<{ sent: number }> {
   const now = o.now ?? realNow;
   const end = now() + o.durationMs;
   let sent = 0;

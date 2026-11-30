@@ -26,7 +26,13 @@ x-service: &service
     migrate: { condition: service_completed_successfully }
     localstack: { condition: service_healthy }
   healthcheck:
-    test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/health/ready').catch(() => undefined); process.exit(r?.ok ? 0 : 1)"]
+    test:
+      [
+        "CMD",
+        "bun",
+        "-e",
+        "const r = await fetch('http://127.0.0.1:3000/health/ready').catch(() => undefined); process.exit(r?.ok ? 0 : 1)",
+      ]
     interval: 2s
     timeout: 5s
     retries: 30
@@ -58,9 +64,16 @@ services:
       SQS_ENDPOINT_STRATEGY: path
       SQS_DISABLE_CLOUDWATCH_METRICS: ${LOAD_SQS_DISABLE_CLOUDWATCH_METRICS:-1} # the emulator reports every send, receive and delete to its CloudWatch unless told not to
       LS_LOG: ${LOAD_LS_LOG:-warn} # and writes a line for each request at the default level
-    volumes: ["./docker/localstack/init-queues.sh:/etc/localstack/init/ready.d/init-queues.sh:ro"]
+    volumes:
+      [
+        "./docker/localstack/init-queues.sh:/etc/localstack/init/ready.d/init-queues.sh:ro",
+      ]
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": *true'"]
+      test:
+        [
+          "CMD-SHELL",
+          'curl -sf http://localhost:4566/_localstack/init/ready | grep -q ''"completed": *true''',
+        ]
       interval: 2s
       retries: 60
 

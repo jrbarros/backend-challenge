@@ -12,33 +12,46 @@ export interface Scrape {
 
 // The names of the contract (TEST-DESIGN section 3); a histogram is read through its _bucket, _sum and _count.
 export const CONTRACT_METRICS = [
-  'wager_transactions_total',
-  'idempotent_replays_total',
-  'idempotency_conflicts_total',
-  'retries_total',
-  'dlq_messages_total',
-  'wallet_lock_wait_seconds',
-  'wallet_lock_timeouts_total',
-  'outbox_lag_seconds',
-  'outbox_pending_total',
-  'outbox_published_total',
-  'circuit_breaker_open',
-  'reconciliation_mismatch_total',
+  "wager_transactions_total",
+  "idempotent_replays_total",
+  "idempotency_conflicts_total",
+  "retries_total",
+  "dlq_messages_total",
+  "wallet_lock_wait_seconds",
+  "wallet_lock_timeouts_total",
+  "outbox_lag_seconds",
+  "outbox_pending_total",
+  "outbox_published_total",
+  "circuit_breaker_open",
+  "reconciliation_mismatch_total",
 ];
-const inContract = (name: string) => CONTRACT_METRICS.includes(name.replace(/_(?:bucket|sum|count)$/, ''));
+const inContract = (name: string) =>
+  CONTRACT_METRICS.includes(name.replace(/_(?:bucket|sum|count)$/, ""));
 
-const unescape = (s: string) => s.replace(/\\(["\\n])/g, (_m, c: string) => (c === 'n' ? '\n' : c));
+const unescape = (s: string) =>
+  s.replace(/\\(["\\n])/g, (_m, c: string) => (c === "n" ? "\n" : c));
 // Number('NaN') is NaN, but Number('+Inf') is not Infinity
-const toNumber = (s: string) => (s === '+Inf' ? Number.POSITIVE_INFINITY : s === '-Inf' ? Number.NEGATIVE_INFINITY : Number(s));
+const toNumber = (s: string) =>
+  s === "+Inf"
+    ? Number.POSITIVE_INFINITY
+    : s === "-Inf"
+      ? Number.NEGATIVE_INFINITY
+      : Number(s);
 
 export function parsePrometheus(text: string): Sample[] {
   const samples: Sample[] = [];
-  for (const raw of text.split('\n')) {
+  for (const raw of text.split("\n")) {
     const line = raw.trim(); // a comment or a blank line does not match: a name cannot start with # and cannot be empty
-    const m = /^([A-Za-z_:][A-Za-z0-9_:]*)(?:\{(.*)\})?\s+(\S+)(?:\s+-?\d+)?$/.exec(line);
+    const m =
+      /^([A-Za-z_:][A-Za-z0-9_:]*)(?:\{(.*)\})?\s+(\S+)(?:\s+-?\d+)?$/.exec(
+        line,
+      );
     if (!m) continue;
     const labels: Record<string, string> = {};
-    for (const l of (m[2] ?? '').matchAll(/([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"/g)) labels[l[1]!] = unescape(l[2]!);
+    for (const l of (m[2] ?? "").matchAll(
+      /([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"/g,
+    ))
+      labels[l[1]!] = unescape(l[2]!);
     samples.push({ name: m[1]!, labels, value: toNumber(m[3]!) });
   }
   return samples;
@@ -53,7 +66,9 @@ export class MetricSeries {
   // The label sets of a metric add up: one number per scrape.
   private sum(scrape: Scrape, name: string): number | undefined {
     const matching = scrape.samples.filter((s) => s.name === name);
-    return matching.length === 0 ? undefined : matching.reduce((total, s) => total + s.value, 0);
+    return matching.length === 0
+      ? undefined
+      : matching.reduce((total, s) => total + s.value, 0);
   }
 
   // The largest value any instance had at any scrape: the worst moment of a gauge such as the lag of the outbox.
@@ -73,7 +88,9 @@ export class MetricSeries {
       const v = this.sum(scrape, name);
       if (v !== undefined) latest.set(scrape.url, v);
     }
-    return latest.size === 0 ? Number.NaN : [...latest.values()].reduce((a, b) => a + b, 0);
+    return latest.size === 0
+      ? Number.NaN
+      : [...latest.values()].reduce((a, b) => a + b, 0);
   }
 
   // A quantile q in (0, 1] of a histogram, from the last scrape of every instance with their buckets added up; inside a bucket it is
@@ -97,7 +114,12 @@ export class MetricSeries {
     let [lowerBound, lowerCount] = [0, 0];
     for (const bound of [...cumulative.keys()].sort((a, b) => a - b)) {
       const count = cumulative.get(bound)!;
-      if (count >= rank) return bound === Number.POSITIVE_INFINITY ? lowerBound : lowerBound + ((bound - lowerBound) * (rank - lowerCount)) / (count - lowerCount);
+      if (count >= rank)
+        return bound === Number.POSITIVE_INFINITY
+          ? lowerBound
+          : lowerBound +
+              ((bound - lowerBound) * (rank - lowerCount)) /
+                (count - lowerCount);
       [lowerBound, lowerCount] = [bound, count];
     }
     return lowerBound;
@@ -107,7 +129,9 @@ export class MetricSeries {
 const nap = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
-    signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+    signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), {
+      once: true,
+    });
   });
 
 export class MetricsScraper {
@@ -139,16 +163,25 @@ export class MetricsScraper {
   // One scrape at a time per url, whoever asks (the loop, scrapeNow, the last one of stop()): a slow answer slows that url down instead of
   // piling requests on an app that is already late, and the scrapes of a url stay in the order they were taken.
   private once(url: string): Promise<void> {
-    const turn = (this.turns.get(url) ?? Promise.resolve()).then(() => this.scrape(url));
+    const turn = (this.turns.get(url) ?? Promise.resolve()).then(() =>
+      this.scrape(url),
+    );
     this.turns.set(url, turn);
     return turn;
   }
 
   private async scrape(url: string): Promise<void> {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(this.timeoutMs) });
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
       if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-      this.scrapes.push({ url, samples: parsePrometheus(await res.text()).filter((s) => inContract(s.name)) });
+      this.scrapes.push({
+        url,
+        samples: parsePrometheus(await res.text()).filter((s) =>
+          inContract(s.name),
+        ),
+      });
     } catch {
       this.failed++; // an instance that is down is a fact of the run, not a failure of the scraper
     }

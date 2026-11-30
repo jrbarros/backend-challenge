@@ -23,10 +23,17 @@ services:
       SERVICES: sqs
       LOCALSTACK_HOST: localstack:4566 # the name the service knows it by, inside the network
       SQS_ENDPOINT_STRATEGY: path
-    volumes: ["./docker/localstack/init-queues.sh:/etc/localstack/init/ready.d/init-queues.sh:ro"]
+    volumes:
+      [
+        "./docker/localstack/init-queues.sh:/etc/localstack/init/ready.d/init-queues.sh:ro",
+      ]
     ports: ["${LOCALSTACK_PORT:-4566}:4566"]
     healthcheck: # ready means the init script has run: the queues exist
-      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": *true'"]
+      test:
+        [
+          "CMD-SHELL",
+          'curl -sf http://localhost:4566/_localstack/init/ready | grep -q ''"completed": *true''',
+        ]
       interval: 2s
       retries: 60
 
@@ -65,7 +72,13 @@ services:
       migrate: { condition: service_completed_successfully }
       localstack: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/health/ready').catch(() => undefined); process.exit(r?.ok ? 0 : 1)"]
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:3000/health/ready').catch(() => undefined); process.exit(r?.ok ? 0 : 1)",
+        ]
       interval: 2s
       timeout: 5s
       retries: 30

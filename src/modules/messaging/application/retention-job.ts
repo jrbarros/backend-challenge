@@ -1,6 +1,6 @@
-import type { Config } from '../../../config/config';
-import { log } from '../../../shared/logger';
-import type { RetentionRepository } from '../infrastructure/retention.repository';
+import type { Config } from "../../../config/config";
+import { log } from "../../../shared/logger";
+import type { RetentionRepository } from "../infrastructure/retention.repository";
 
 const BATCH = 1_000;
 const HOUR_MS = 3_600_000;
@@ -12,7 +12,7 @@ export class RetentionJob {
   private timer?: ReturnType<typeof setTimeout>;
   private stopping = false;
   private running?: Promise<void>;
-  private lastError = '';
+  private lastError = "";
 
   constructor(
     private readonly config: Config,
@@ -29,12 +29,25 @@ export class RetentionJob {
     await this.running; // a purge in hand is let finish: its batches are small
   }
 
-  async runOnce(): Promise<{ outbox: number; inbox: number; failures: number }> {
+  async runOnce(): Promise<{
+    outbox: number;
+    inbox: number;
+    failures: number;
+  }> {
     const t = this.config.timings;
     return {
-      outbox: await this.repo.purgeOutbox({ olderThanMs: t.outboxRetentionHours * HOUR_MS, batch: BATCH }),
-      inbox: await this.repo.purgeInbox({ olderThanMs: t.inboxRetentionDays * DAY_MS, batch: BATCH }),
-      failures: await this.repo.purgeFailures({ olderThanMs: t.inboxRetentionDays * DAY_MS, batch: BATCH }),
+      outbox: await this.repo.purgeOutbox({
+        olderThanMs: t.outboxRetentionHours * HOUR_MS,
+        batch: BATCH,
+      }),
+      inbox: await this.repo.purgeInbox({
+        olderThanMs: t.inboxRetentionDays * DAY_MS,
+        batch: BATCH,
+      }),
+      failures: await this.repo.purgeFailures({
+        olderThanMs: t.inboxRetentionDays * DAY_MS,
+        batch: BATCH,
+      }),
     };
   }
 
@@ -43,11 +56,12 @@ export class RetentionJob {
     this.timer = setTimeout(() => {
       this.running = this.runOnce()
         .then(() => {
-          this.lastError = '';
+          this.lastError = "";
         })
         .catch((error: unknown) => {
-          const kind = error instanceof Error ? error.name : 'UnknownError';
-          if (kind !== this.lastError) log.warn({ event: 'retention_failed', errorCode: kind });
+          const kind = error instanceof Error ? error.name : "UnknownError";
+          if (kind !== this.lastError)
+            log.warn({ event: "retention_failed", errorCode: kind });
           this.lastError = kind;
         })
         .finally(() => this.schedule());

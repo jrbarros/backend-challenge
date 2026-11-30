@@ -15,12 +15,12 @@ Benchmarks executados sobre alterações locais baseadas no commit `6617b1f`. Be
 
 Esta comparação usa 100 ms como limite de espera na admissão da versão nova. Cada fase tem aquecimento de 3 s, regime de 20 s nas fases fechadas ou 45 s na aberta, e esfriamento de 1 s. São 200 carteiras por fase. Entre fases, a outbox é deixada esvaziar. A semente e o gerador são os mesmos.
 
-| Carga | req/s aceitos antes | req/s aceitos depois | p99 antes | p99 depois | 503 antes/depois | Pendentes antes/depois |
-|---|---:|---:|---:|---:|---:|---:|
-| 8 clientes | 839.4 | 967.2 | 28.2 ms | 24.4 ms | 0 / 0 | 0 / 202 |
-| 32 clientes | 1040.8 | 962.4 | 131.6 ms | 118.0 ms | 0 / 11 | 6999 / 5741 |
-| 128 clientes | 923.0 | 1004.6 | 551.6 ms | 288.2 ms | 0 / 1344 | 7898 / 12916 |
-| 800 req/s aberto | 798.2 | 768.9 | 5271.6 ms | 272.3 ms | 82 / 1401 | 3639 / 2748 |
+| Carga            | req/s aceitos antes | req/s aceitos depois | p99 antes | p99 depois | 503 antes/depois | Pendentes antes/depois |
+| ---------------- | ------------------: | -------------------: | --------: | ---------: | ---------------: | ---------------------: |
+| 8 clientes       |               839.4 |                967.2 |   28.2 ms |    24.4 ms |            0 / 0 |                0 / 202 |
+| 32 clientes      |              1040.8 |                962.4 |  131.6 ms |   118.0 ms |           0 / 11 |            6999 / 5741 |
+| 128 clientes     |               923.0 |               1004.6 |  551.6 ms |   288.2 ms |         0 / 1344 |           7898 / 12916 |
+| 800 req/s aberto |               798.2 |                768.9 | 5271.6 ms |   272.3 ms |        82 / 1401 |            3639 / 2748 |
 
 Todos os saldos e invariantes foram conferidos: 800 carteiras por variante, sem divergência ou erros inesperados. Os percentis da tabela são das respostas aceitas; os 503 ficam separados. A taxa conta as respostas dos pedidos iniciados na janela de regime, mesmo quando terminam depois dela. Portanto, vazão isolada não prova capacidade sustentável: p99, recusas e backlog também precisam acompanhar.
 
@@ -35,9 +35,9 @@ Uma primeira variante esperava todos os envios de cada grupo antes de continuar.
 Ensaios adicionais de 60 s de regime, 5 s de aquecimento e 1 s de esfriamento, no banco já aquecido pela comparação, com uma amostra por segundo da outbox. A fila de eventos estava vazia antes de cada ensaio. Requisições recusadas foram repetidas depois da fase com as mesmas chaves antes de conferir os saldos.
 
 | Espera na admissão | Aceitos/s no regime | p99 aceitos | 503 no regime | p99 dos 503* | Pico de pendentes | Pico de lag | Conferência |
-|---|---:|---:|---:|---:|---:|---:|---|
-| 100 ms | 799.5 | 382.3 ms | 12030 | 454.1 ms | 11644 | 9.02 s | OK |
-| 250 ms | 525.1 | 848.6 ms | 28493 | 634.6 ms | 5348 | 7.22 s | OK |
+| ------------------ | ------------------: | ----------: | ------------: | -----------: | ----------------: | ----------: | ----------- |
+| 100 ms             |               799.5 |    382.3 ms |         12030 |     454.1 ms |             11644 |      9.02 s | OK          |
+| 250 ms             |               525.1 |    848.6 ms |         28493 |     634.6 ms |              5348 |      7.22 s | OK          |
 
 *O p99 dos 503 inclui aquecimento, regime, esfriamento e eventuais reenvios. O prazo de admissão limita a espera nessa fila, não todo o tempo de HTTP ou o atraso do cliente.
 
@@ -71,7 +71,6 @@ A bancada usou os cenários, o cliente, o registro de resultados e a reconcilia�
 
 A bancada foi um projeto Docker próprio (wagering-perf-diag), sem portas publicadas e com volume próprio, removido depois das medições. Os demais serviços Docker não foram alterados. Consulte o ADR 0012 para as decisões de implementação e os parâmetros DB_QUEUE_MAX / DB_QUEUE_WAIT_MS no README.
 
-
 ## Agrupamento do finalizador — 30/11/2026
 
 O finalizador de operações APPLY agora envia cinco escritas em uma chamada SQL: estado terminal da transação, ledger, saldo/versão, dois eventos e agendamento dos dependentes. Um BET HTTP novo cai de onze para sete chamadas ao driver. O ORM, o pool e o controle de admissão permanecem os mesmos. Os repositories compartilham os mesmos construtores de SQL entre a execução individual e a agrupada; a implementação não usa o monkey patch da pesquisa.
@@ -84,17 +83,16 @@ A regressão do driver falhou com onze chamadas antes da alteração e passou co
 
 Consulte o ADR 0013. A análise detalhada, os JSONs e os protótipos desse estudo não fazem parte deste repositório.
 
-
 ### Conferência da implementação incorporada
 
 Em 30/11, a implementação final foi comparada com `c7aca35` em duas rodadas de quatro execuções na ordem antes/depois/depois/antes, usando a mesma bancada HTTP isolada descrita acima. A primeira usou regime de 10 s; devido à dispersão observada, a segunda usou 30 s, sem descartar a primeira. Cada execução abriu um processo novo e um banco novo; o setup de todas criou as carteiras com quatro workers. Aquecimento de 5 s, cooldown de 1 s, 8 clientes, 200 carteiras e semente 42. O servidor foi carregado diretamente de cada imagem, sem o patch SQL do estudo anterior; apenas contadores do driver/forks e controles de validação estavam instrumentados.
 
-| Janela | Código | req/s nas duas execuções | Mediana req/s | Mediana dos p99 | Chamadas/BET | Forks/BET |
-|---|---|---:|---:|---:|---:|---:|
-| 10s | c7aca35 | 1496.9 / 1534 | 1515.5 | 12.56 ms | 11 | 2 |
-| 10s | Implementação incorporada | 1832.7 / 1457.8 | 1645.2 | 14.94 ms | 7 | 2 |
-| 30s | c7aca35 | 1429.2 / 1662.1 | 1545.6 | 12.66 ms | 11 | 2 |
-| 30s | Implementação incorporada | 1679.7 / 1684.4 | 1682.1 | 13.29 ms | 7 | 2 |
+| Janela | Código                    | req/s nas duas execuções | Mediana req/s | Mediana dos p99 | Chamadas/BET | Forks/BET |
+| ------ | ------------------------- | -----------------------: | ------------: | --------------: | -----------: | --------: |
+| 10s    | c7aca35                   |            1496.9 / 1534 |        1515.5 |        12.56 ms |           11 |         2 |
+| 10s    | Implementação incorporada |          1832.7 / 1457.8 |        1645.2 |        14.94 ms |            7 |         2 |
+| 30s    | c7aca35                   |          1429.2 / 1662.1 |        1545.6 |        12.66 ms |           11 |         2 |
+| 30s    | Implementação incorporada |          1679.7 / 1684.4 |        1682.1 |        13.29 ms |            7 |         2 |
 
 A mediana de throughput da rodada de 30 s variou +8.8% em relação à base. Na rodada de 10 s, o código novo teve uma execução de 1.832,7 req/s e outra de 1.457,8 req/s: há dispersão relevante, e não se deve prometer um ganho percentual fixo. Todas as execuções terminaram sem erro ou 503 na janela medida, com as 200 carteiras conciliadas e verificações de replay, conflito, rollback, retry e timeouts aprovadas. `fsync` e `synchronous_commit` continuaram ligados. A redução de chamadas está confirmada; a bancada isolada e compartilhada não estabelece capacidade sustentável com todos os papéis ativos. Os resultados brutos e o harness dessa conferência não fazem parte deste repositório; as duas execuções de cada caso estão na tabela.
 

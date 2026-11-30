@@ -9,7 +9,7 @@ export class DomainError extends Error {
 
 export class InvalidMoneyError extends DomainError {
   constructor(
-    readonly reason: 'FORMAT' | 'CURRENCY' | 'NOT_A_STRING',
+    readonly reason: "FORMAT" | "CURRENCY" | "NOT_A_STRING",
     message: string,
   ) {
     super(message);

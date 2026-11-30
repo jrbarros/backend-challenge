@@ -1,24 +1,30 @@
 // The door to PostgreSQL. MikroORM owns the pool, the entity manager of each operation and the transaction scope; the SQL of the money path is
 // written out and runs on the transaction's own connection with real parameters (ADR 0001). A transaction carries its own timeouts, runs again
 // in a new transaction when the database picks it as a deadlock victim, and a failure is seen by what it means (DbError), not by its driver.
-import type { EntityManager, Knex } from '@mikro-orm/postgresql';
-import { Client } from 'pg';
-import { log } from '../shared/logger';
-import { classifySqlState } from '../shared/sqlstate';
-import { DbError, isDatabaseError, toDbError } from './db-error';
-import { ENTITIES } from './entities';
-import { createOrm } from './orm';
-import { DatabaseAdmission, type AdmissionState } from './admission';
+import type { EntityManager, Knex } from "@mikro-orm/postgresql";
+import { Client } from "pg";
+import { log } from "../shared/logger";
+import { classifySqlState } from "../shared/sqlstate";
+import { DbError, isDatabaseError, toDbError } from "./db-error";
+import { ENTITIES } from "./entities";
+import { createOrm } from "./orm";
+import { DatabaseAdmission, type AdmissionState } from "./admission";
 
 // SQL with `?` placeholders, bound as parameters on the connection of the transaction. A `?` never appears inside a literal.
 export interface Tx {
-  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+  query<T = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ): Promise<T[]>;
   execute(sql: string, params?: unknown[]): Promise<number>; // the number of rows it touched
 }
 
 // What a read needs: a transaction has it, and so has the database (a statement on the pool), so a lookup can run in either.
 export interface Reader {
-  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+  query<T = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ): Promise<T[]>;
 }
 
 export interface DatabaseOptions {
@@ -37,7 +43,12 @@ export interface DatabaseOptions {
   // Called for every failure that says the database is not there (DbError of kind TRANSIENT_INFRA) from a transaction or a read: what feeds the
   // circuit breaker. Not for a rule of the schema, a lock that did not come or a deadlock: those are answers of a database that is working.
   onInfraFailure?: () => void;
-  admission?: { maxQueue: number; maxWaitMs: number; onChange?: (state: AdmissionState) => void; onReject?: () => void };
+  admission?: {
+    maxQueue: number;
+    maxWaitMs: number;
+    onChange?: (state: AdmissionState) => void;
+    onReject?: () => void;
+  };
 }
 
 const MAX_ATTEMPTS = 3; // a transaction picked as a deadlock victim is run again, new, this many times in all
@@ -60,7 +71,11 @@ export class Database implements Reader {
     private readonly orm: Awaited<ReturnType<typeof createOrm>>,
     private readonly o: DatabaseOptions,
   ) {
-    if (o.admission) this.admission = new DatabaseAdmission({ maxInFlight: o.poolMax, ...o.admission });
+    if (o.admission)
+      this.admission = new DatabaseAdmission({
+        maxInFlight: o.poolMax,
+        ...o.admission,
+      });
   }
 
   private admit<T>(fn: () => Promise<T>): Promise<T> {
@@ -78,11 +93,18 @@ export class Database implements Reader {
       connectTimeoutMs: o.connectTimeoutMs ?? 2_000,
       entities: ENTITIES,
       // the pool warns, in text, that a connection it held was closed under it (a restart, a cut): a line of the log like any other, with no text
-      onWarning: (message) => log.warn({ event: message.startsWith('Connection Error') ? 'database_connection_lost' : 'database_pool_warning' }),
+      onWarning: (message) =>
+        log.warn({
+          event: message.startsWith("Connection Error")
+            ? "database_connection_lost"
+            : "database_pool_warning",
+        }),
     });
     if (o.onQuery) {
       const onQuery = o.onQuery;
-      orm.em.getKnex().on('query', (query: { sql: string }) => onQuery(query.sql));
+      orm.em
+        .getKnex()
+        .on("query", (query: { sql: string }) => onQuery(query.sql));
     }
     return new Database(orm, o);
   }
@@ -102,11 +124,14 @@ export class Database implements Reader {
         return await this.orm.em.fork().transactional(async (em) => {
           const trx = em.getTransactionContext() as Knex.Transaction;
           try {
-            await trx.raw(`select set_config('lock_timeout', ?, true), set_config('statement_timeout', ?, true), set_config('idle_in_transaction_session_timeout', ?, true)`, [
-              `${this.o.lockTimeoutMs}ms`,
-              `${this.o.statementTimeoutMs}ms`,
-              `${this.o.idleInTransactionTimeoutMs}ms`,
-            ]);
+            await trx.raw(
+              `select set_config('lock_timeout', ?, true), set_config('statement_timeout', ?, true), set_config('idle_in_transaction_session_timeout', ?, true)`,
+              [
+                `${this.o.lockTimeoutMs}ms`,
+                `${this.o.statementTimeoutMs}ms`,
+                `${this.o.idleInTransactionTimeoutMs}ms`,
+              ],
+            );
             return await fn(new KnexTx(trx));
           } catch (error) {
             cause = error;
@@ -117,24 +142,32 @@ export class Database implements Reader {
         const error = cause ?? thrown;
         if (!isDatabaseError(error)) throw error;
         const failure = toDbError(error);
-        if (failure.kind === 'RETRY_TRANSACTION' && attempt < MAX_ATTEMPTS) continue;
+        if (failure.kind === "RETRY_TRANSACTION" && attempt < MAX_ATTEMPTS)
+          continue;
         throw this.seen(failure);
       }
     }
   }
 
   // One statement on the pool, no transaction.
-  async read<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  async read<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
     return this.admit(async () => {
       try {
-        return (await this.orm.em.getKnex().raw(sql, params as never[])).rows as T[];
+        return (await this.orm.em.getKnex().raw(sql, params as never[]))
+          .rows as T[];
       } catch (error) {
         throw this.seen(toDbError(error));
       }
     });
   }
 
-  query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  query<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
     return this.read<T>(sql, params);
   }
 
@@ -160,26 +193,34 @@ export class Database implements Reader {
 
   // A failure that says the database is not there is told to whoever listens (the circuit breaker); the error itself goes on.
   private seen(failure: DbError): DbError {
-    if (failure.kind === 'TRANSIENT_INFRA') this.o.onInfraFailure?.();
+    if (failure.kind === "TRANSIENT_INFRA") this.o.onInfraFailure?.();
     return failure;
   }
 
   // Is there a server that answers? A connection of its own, never one of the pool: a frozen server would keep a pooled connection for ever,
   // and probing it must not use up what the requests need. It answers or fails within the timeout, and a failed probe leaves no socket behind.
   async ping(timeoutMs: number): Promise<void> {
-    const client = new Client({ connectionString: this.o.databaseUrl, connectionTimeoutMillis: timeoutMs, query_timeout: timeoutMs, application_name: this.o.applicationName });
-    client.on('error', () => {});
+    const client = new Client({
+      connectionString: this.o.databaseUrl,
+      connectionTimeoutMillis: timeoutMs,
+      query_timeout: timeoutMs,
+      application_name: this.o.applicationName,
+    });
+    client.on("error", () => {});
     let answered = false;
     try {
       await client.connect();
-      await client.query('select 1');
+      await client.query("select 1");
       answered = true;
     } catch (error) {
       throw toDbError(error);
     } finally {
       // a graceful end waits for a server that may never answer: when the probe failed the socket is destroyed
       if (answered) client.end().catch(() => {});
-      else (client as unknown as { connection?: { stream?: { destroy(): void } } }).connection?.stream?.destroy();
+      else
+        (
+          client as unknown as { connection?: { stream?: { destroy(): void } } }
+        ).connection?.stream?.destroy();
     }
   }
 

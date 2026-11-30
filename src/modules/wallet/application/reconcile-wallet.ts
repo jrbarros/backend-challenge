@@ -12,10 +12,10 @@
 //   entry-arithmetic            every entry: balance_after = balance_before plus (CREDIT) or minus (DEBIT) its amount
 //   balance-chain               every entry after the first starts at the balance_after of the one before
 //   version-sequence            versions are consecutive, starting at 1 (an opening) or 2 (a wallet opened at zero, first movement later)
-import type { Reader } from '../../../database/database';
-import type { AppMetrics } from '../../observability/metrics';
-import type { MoneyProps } from '../../../shared/domain/money';
-import { log } from '../../../shared/logger';
+import type { Reader } from "../../../database/database";
+import type { AppMetrics } from "../../observability/metrics";
+import type { MoneyProps } from "../../../shared/domain/money";
+import { log } from "../../../shared/logger";
 
 export interface ReconciliationResult {
   walletId: string;
@@ -85,7 +85,11 @@ export class ReconcileWallet {
     if (!row) return undefined;
     const consistent = row.failed.length === 0;
     if (!consistent) {
-      log.error({ event: 'reconciliation_mismatch', walletId, rules: row.failed });
+      log.error({
+        event: "reconciliation_mismatch",
+        walletId,
+        rules: row.failed,
+      });
       this.metrics.reconciliationMismatches.inc();
     }
     return {

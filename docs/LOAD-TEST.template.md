@@ -1,6 +1,7 @@
 # Teste de carga
 
 {{BANNER}}- **Perfil:** {{PROFILE}}
+
 - **Início:** {{STARTED_AT}}
 - **Resultado:** {{VERDICT}}
 
@@ -12,7 +13,7 @@
 
 O gerador é um script em Bun que usa `fetch` com conexões persistentes. Cada fase tem um cenário, um modo de carga, aquecimento, regime e esfriamento. Só o regime entra nos números, mas toda requisição entra no registro do cliente que a reconciliação usa no fim.
 
-- **Laço aberto:** a taxa de chegada é constante e a latência é medida a partir do instante *planejado* do envio, não do instante em que a requisição saiu. Se o sistema trava, a fila aparece nos percentis em vez de ficar escondida (omissão coordenada).
+- **Laço aberto:** a taxa de chegada é constante e a latência é medida a partir do instante _planejado_ do envio, não do instante em que a requisição saiu. Se o sistema trava, a fila aparece nos percentis em vez de ficar escondida (omissão coordenada).
 - **Laço fechado:** N usuários concorrentes; cada um envia a próxima requisição quando a anterior termina. Mede o que o sistema sustenta com essa concorrência, mas esconde a fila de espera. Cada fase diz qual laço usou.
 - **Desfechos:** `ok` (2xx), `negócio` (422, resultado válido e não erro), `conflito` (409, só onde esperado), `503` (contrapressão, contada à parte) e `erro` (qualquer outro 5xx, tempo esgotado ou conexão recusada). A taxa de erro conta só `erro`. Os percentis são calculados sobre `ok`, `negócio` e `conflito`: a latência de um 503 ou de um tempo esgotado não é a latência do serviço.
 - **Desfechos desconhecidos:** um 503 ou uma conexão que cai não dizem se a transação foi gravada: o commit pode ter acontecido e a resposta se perdido. Antes da conferência, cada requisição nessa situação é reenviada com a mesma chave de idempotência, como faria um provedor, até ter uma resposta definitiva, e é essa resposta que entra no registro do cliente. A seção de reconciliação diz quantas foram e o que o reenvio encontrou.

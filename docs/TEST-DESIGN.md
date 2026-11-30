@@ -4,6 +4,7 @@
 **IDs:** U = unidade, I = integração, C = concorrência (os 8 cenários da spec), X = queda e caos, A = adicionais nossos, L = carga. **[spec]** = exigido pelo cliente; **[nosso]** = vem do `DESIGN.md`, não da spec.
 
 ## 1. Princípios
+
 1. Os testes são a **spec executável**: escritos antes do código, vermelhos até a capacidade existir. Cada teste declara de quais capacidades depende (`needs('submit')`); sem a capacidade ele é **pulado e contado**, nunca passa vazio.
 2. PostgreSQL e SQS reais (LocalStack ou MiniStack), nunca mock (eliminatória, spec §14). Processos reais para concorrência e queda.
 3. **Invariante final em todo teste:** `wallet.balance == saldo reconstruído pelo ledger` (spec §13), mais cadeia de versões, mais conservação de dinheiro. Um hook `afterEach` roda `assertSystemConsistent` sobre as wallets que o teste criou.
@@ -14,6 +15,7 @@
 8. Todo gancho de falha declarado tem um teste que o aciona e afirma o efeito (meta-teste).
 
 ## 2. Rastreabilidade: o que o cliente exige e onde está o teste
+
 - **§13 Unidade:** `Money` (escala, arredondamento, entradas inválidas) → U-M1 a U-M10. Invariantes da `Wallet` → U-W1 a U-W7. Regras de `BET`, `WIN`, `LOSS`, `REFUND`, `ROLLBACK` → U-R1 a U-R16. Conflito de moeda → U-C1 a U-C3. Idempotency key com payload divergente → U-I1 a U-I8.
 - **§13 Integração:** migrations e constraints → I-1.x. Atomicidade wallet, ledger, inbox e outbox → I-2.x. Inbox e redelivery → I-3.x. Publishers concorrentes → I-4.x. Retry e DLQ → I-5.x. Recuperação após reinicialização → I-6.x.
 - **§13 Concorrência 1 a 8:** C-1 a C-8, um para um. **Invariante final:** princípio 3.
@@ -22,6 +24,7 @@
 - **As 8 eliminatórias da §14** e quem as guarda: `number` para dinheiro → U-M9 e A-1; saldo negativo por race → C-2, C-3, L; débito ou crédito duplicado → C-1, C-5, C-7, I-1.5; idempotência só em memória → C-8 e I-3.x (o replay após reinício devolve o estado gravado); correta só com uma instância → C-4 e todo C-x; publicação antes do commit → I-4.4; ausência de ledger auditável → I-1.2 e o invariante; testes que trocam PG e SQS por mocks → A-2.
 
 ## 3. Arquitetura de teste
+
 ```
 test/
   support/    env-guard · poll · caps · suite-database · compose-wait · tcp-proxy · cluster · api-client
@@ -30,12 +33,14 @@ test/
   load/       run-load · lib/{histogram, open-loop, outcome, scenarios/*, scrape, reconcile, env-capture, report} · stub-server
 docker-compose.test.yml   (só infraestrutura; app sobe no host com Bun.spawn)
 ```
+
 - **Infraestrutura** (`docker-compose.test.yml`, `name: wagering-test`): `postgres:19` na porta 55432 com tmpfs (em `/var/lib/postgresql`, onde a imagem guarda os dados a partir da versão 18) e `fsync=off` (só para os testes de correção; a carga usa outro perfil com `fsync=on`), `localstack` em tag e digest na porta 14566, nunca `latest`. Espera pelo `/_localstack/init/ready` (o `/health` fica verde antes de as filas existirem) e por `pg_isready -h 127.0.0.1`.
 - **Cluster:** `startCluster` sobe N processos `bun` do app, cada um com `INSTANCE_ID`, e só considera o boot válido se `/health/live` devolver o mesmo `instanceId` e o `pid` do processo filho (detecta porta ocupada por processo alheio). Cada instância pode ser morta (`SIGKILL`/`SIGTERM`) e reiniciada.
 - **Proxy TCP** (`tcp-proxy`): modos `forward`, `drop` (recusa conexões novas e derruba as abertas), `blackhole` (aceita e não responde nunca: banco congelado) e latência. Usado entre o app e o PG e entre o app e o SQS.
 - **Capacidades** (`CAPS=schema,submit,...`): `schema`, `domain`, `submit`, `queries`, `consumer`, `outbox`, `worker`, `reconcile`, `health`, `metrics`, `fault-hooks`, `pool`. Cada plano de implementação liga as suas; o último liga todas e um meta-teste exige zero pulados.
 
 ### Contrato entre os testes e o app (os planos seguintes têm de honrar)
+
 - **Env:** `NODE_ENV=test`; `APP_ROLES` (lista de `http,consumer,publisher,worker`); `PORT`; `INSTANCE_ID`; `DATABASE_URL`; `AWS_ENDPOINT_URL`, `AWS_REGION=us-east-1`, `AWS_ACCESS_KEY_ID=test`, `AWS_SECRET_ACCESS_KEY=test`; `SQS_COMMAND_QUEUE_URL`, `SQS_DLQ_URL`, `SQS_EVENTS_QUEUE_URL` (iguais → boot falha); `FAULT_INJECTION` (vazio ou um de `fail_before_commit`, `crash_after_commit_before_ack`, `crash_after_send_before_mark`; não vazio fora de `NODE_ENV=test` → boot falha).
 - **Tempos ajustáveis** (valores de produção entre parênteses): `PENDING_TTL_MS` (3600000), `PENDING_BACKOFF_BASE_MS` (1000), `PENDING_BACKOFF_CAP_MS` (300000), `PENDING_POLL_MS` (1000), `RECOVERY_GRACE_MS` (600000), `OUTBOX_LEASE_MS` (30000), `OUTBOX_POLL_MS` (200), `SQS_VISIBILITY_TIMEOUT_S` (30), `SQS_LONG_POLL_S` (20), `HANDLER_TIMEOUT_MS` (15000), `BREAKER_COOLDOWN_MIN_MS` (1000), `BREAKER_COOLDOWN_MAX_MS` (30000), `LOCK_TIMEOUT_MS` (2000), `STATEMENT_TIMEOUT_MS` (5000), `DB_POOL_MAX`, `WALLET_MAX_IN_FLIGHT` (1), `WALLET_MAX_QUEUE` (200), `WALLET_MAX_WAIT_MS` (5000), `MESSAGE_MAX_FAILURES` (8), `SHUTDOWN_GRACE_MS` (20000).
 - **HTTP:** os endpoints da spec §9, mais `GET /health/live` → `200 {"status":"ok","instanceId":string,"pid":number}`, `GET /health/ready` → `200` ou `503 {"status":"ok"|"degraded","checks":{"postgres":"up"|"down","sqs:transactions":"up"|"down","sqs:events":"up"|"down","circuit-breaker":"closed"|"open"}}` e `GET /metrics` (texto Prometheus).
@@ -43,7 +48,9 @@ docker-compose.test.yml   (só infraestrutura; app sobe no host com Bun.spawn)
 - **Tabelas** que o auxiliar de invariantes lê: `wallets(id, player_id, currency, balance, version)`; `wager_transactions(id, provider_id, external_transaction_id, idempotency_key, wallet_id, kind, amount, currency, status, failure_code, reference_transaction_id, result_balance_amount, result_balance_currency)`; `wallet_ledger_entries(id, wallet_id, transaction_id, direction, amount, currency, balance_before, balance_after, wallet_version)`; `inbox_messages(consumer_name, message_id, payload_hash, processed_at)`; `outbox_messages(id, aggregate_id, event_type, payload, seq, attempts, published_at, failed_at)`; `message_failures(consumer_name, message_id, failures)`.
 
 ## 4. Catálogo: unidade [spec]
+
 Sem infraestrutura, relógio e ids injetados. Vivem junto do domínio (Plano 3).
+
 - **Money.** U-M1 aceita `"25.00"`, `"0.00"`, `"9999999999999999.99"`. U-M2 rejeita `NaN`, `Infinity`, `1e3`, `""`, `"-1.00"`, `"1.001"`, `"1.0"`, `"1"`, `"01.00"`, número JSON. U-M3 `add`/`subtract`/`negate` exatos (`0.10 + 0.20 == 0.30`). U-M4 soma acima de 2^53 centavos sem perda (`9007199254740993.00 + 0.01`). U-M5 imutável: a operação devolve instância nova. U-M6 moedas diferentes lançam erro de domínio em toda operação. U-M7 `toJSON` devolve `{amount: string, currency}` com 2 casas. U-M8 comparações (`isLessThan`, `equals`, `isZero`, `isPositive`, `isNegative`). U-M9 nenhum caminho de `Money` usa `number` (teste por tipo e varredura de `parseFloat`/`Number(`). U-M10 teto do saldo: crédito acima da capacidade → resultado de domínio `BALANCE_LIMIT_EXCEEDED`.
 - **Wallet.** U-W1 `open` com saldo inicial devolve versão 1. U-W2 `debit` e `credit` devolvem o lançamento com `balanceBefore`/`balanceAfter` e sobem a versão em 1. U-W3 débito acima do saldo não altera nada e devolve `INSUFFICIENT_FUNDS`. U-W4 saldo nunca negativo (propriedade: sequência aleatória de operações). U-W5 `LOSS` não toca a wallet nem a versão. U-W6 moeda diferente → `CURRENCY_MISMATCH`. U-W7 `rehydrate` não revalida transições.
 - **Regras por tipo** (`settleWager`, política pura). U-R1 `BET` aplica débito. U-R2 `BET` sem saldo → `REJECT(INSUFFICIENT_FUNDS)`. U-R3 `WIN` aplica crédito. U-R4 `WIN` com referência exige `BET` do mesmo provider, jogador, wallet, moeda e rodada. U-R5 `LOSS` é `NO_BALANCE_EFFECT` (aceita valor ≥ 0, sem lançamento). U-R6 `REFUND` exige referência e só referencia `BET`. U-R7 `ROLLBACK` referencia `BET`, `WIN` ou `REFUND`. U-R8 a direção do `ROLLBACK` é o inverso do lançamento da referência (BET → crédito, WIN → débito, **REFUND → débito**). U-R9 valor da reversão igual ao da referência (`AMOUNT_MISMATCH`). U-R10 reversão que deixaria saldo negativo → `REVERSAL_WOULD_OVERDRAW`, distinto de `INSUFFICIENT_FUNDS`. U-R11 referência já revertida, de qualquer tipo → `ALREADY_REVERSED`. U-R12 `REFERENCE_MISMATCH` por provider, jogador, wallet, moeda e rodada, um caso para cada. U-R13 referência ausente → `WAIT`; referência pendente → `WAIT`; referência `REJECTED` → `REFERENCE_NOT_PROCESSED`. U-R14 `OPENING` nunca vem de fora. U-R15 transições: terminal é imutável (`InvalidTransactionStateError`). U-R16 `REFUND` depois de `WIN` na mesma `BET` é aceito.
@@ -52,6 +59,7 @@ Sem infraestrutura, relógio e ids injetados. Vivem junto do domínio (Plano 3).
 - **Outros unitários nossos** (vivem com o código): política de retry e TTL com relógio injetado; codec do cursor (canônico, inválido → erro); catálogo de erros; tabela SQLSTATE → ação (40P01, 40001, 22003 e um código inventado); máquina de estados do disjuntor; semáforo de admissão; validação de config (lease contra lote, filas iguais, `FAULT_INJECTION` fora de test).
 
 ## 5. Catálogo: integração [spec], PostgreSQL e SQS reais
+
 - **I-1 Migrations e constraints** (SQL cru, um teste por regra). I-1.1 `up`, `down`, `up` com impressão do `pg_catalog` (tabelas, funções, triggers, índices, grants) igual. I-1.2 ledger append-only: como **dono**, UPDATE, DELETE e TRUNCATE falham com `23001` e o nome do trigger; como **app**, `42501`, e `DISABLE TRIGGER` também. I-1.3 transação terminal não muda de estado. I-1.4 unique `(provider, key)` e `(provider, externalId)` → `23505` com o nome. I-1.5 reversão única: 2ª reversão `PROCESSED` → `23505`; `PROCESSED` sem referência → `23514`; `REJECTED` não consome a vaga; `ROLLBACK` de `REFUND` passa. I-1.6 CHECKs: saldo ≥ 0, NaN barrado, valor, enums, aritmética do ledger, direção. I-1.7 FKs: ledger com moeda, valor ou wallet divergentes → `23503`. I-1.8 trigger deferido: saldo sem lançamento e lançamento sem saldo falham no `COMMIT`; os dois juntos passam. I-1.9 papel de runtime sem DDL nem TRUNCATE. I-1.10 deriva entre entidades e catálogo, com controle negativo. I-1.11 `down` recusa quando há dado financeiro.
 - **I-2 Atomicidade.** I-2.1 sucesso grava transação, ledger, wallet, outbox (e inbox no SQS) juntos. I-2.2 falha injetada depois de cada uma das escritas desfaz tudo. I-2.3 `fail_before_commit` desfaz tudo e a mensagem volta. I-2.4 `REJECTED` grava a transação e o evento, sem ledger. I-2.5 `PENDING_REFERENCE` grava a transação e o evento, sem ledger.
 - **I-3 Inbox e redelivery.** I-3.1 mesmo `messageId` duas vezes: 1 efeito, 2ª entrega confirmada. I-3.2 mesmo `messageId` com payload diferente: conflito permanente → DLQ. I-3.3 outro `messageId` com a mesma chave e payload: replay, sem 2º efeito. I-3.4 hash de envelope: chave trocada sob o mesmo `messageId` → conflito. I-3.5 `DeleteMessage` só depois do commit.
@@ -62,7 +70,9 @@ Sem infraestrutura, relógio e ids injetados. Vivem junto do domínio (Plano 3).
 - **I-8 Pendentes ponta a ponta.** I-8.1 fumaça de agendamento: app real com o worker ligado, REFUND antes da BET → 202, BET depois, só consulta o status até `PROCESSED`, sem chamar nada à mão. I-8.2 cadeia entregue ao contrário (`ROLLBACK → REFUND → BET`) resolve elo a elo. I-8.3 expiração: `REJECTED/REFERENCE_NOT_FOUND` com evento; com referência existente e não terminal, `REFERENCE_NOT_READY`; referência que chega depois do prazo e antes da retomada vira `PROCESSED`; depois do `REJECTED` nada reabre.
 
 ## 6. Catálogo: concorrência [spec], os 8 cenários
+
 Processos reais, **≥ 3 instâncias** com todos os papéis, `Set(pid).size == N`, e o invariante final no `afterEach`. Valores da spec: 25,00 BRL, 1000,00, 100,00, 80,00.
+
 - **C-1 Mesma aposta 50 vezes em paralelo → um único débito.** Wallet com 1000,00; `BET` de 25,00 com a chave `provider-a:transaction-123`; 50 requisições espalhadas pelas 3 instâncias. Então: exatamente 1 resposta 201 e 49 respostas 200 com `idempotentReplay:true`; 1 só `transactionId`; saldo `975.00`; versão 2; 1 lançamento `DEBIT`; 1 conjunto de eventos na outbox. Variante SQS: 50 mensagens com o mesmo `messageId` (dedup id do SQS diferente em cada uma), 1 efeito, DLQ vazia, fila drenada. Variante mista HTTP + SQS com a mesma chave.
 - **C-2 Cenário obrigatório da §8.** Wallet com 100,00 BRL; duas apostas de 80,00 simultâneas, uma por instância, repetido em 20 rodadas. Então: exatamente uma `PROCESSED` (201) e outra `REJECTED` (422, `INSUFFICIENT_FUNDS`); saldo `20.00`; **um** lançamento `DEBIT`; reenviar as duas não duplica o débito. Variante com valores iguais: 150 × 1,00 sobre 100,00 → 100 `PROCESSED`, 50 `REJECTED`, saldo `0.00`.
 - **C-3 Wallets distintas em paralelo.** 20 wallets × 10 operações cada, espalhadas pelas instâncias, saldos finais exatos (cada uma 95,00 ou o valor calculado). Sem lock global: com a wallet A **presa por outra conexão** (`SELECT … FOR NO KEY UPDATE` aberto no teste), 5 operações na wallet B terminam em menos de 1,5 s.
@@ -73,7 +83,9 @@ Processos reais, **≥ 3 instâncias** com todos os papéis, `Set(pid).size == N
 - **C-8 Reinício do serviço com consistência final.** Carga contínua (HTTP e SQS) por 3 instâncias; `SIGKILL` em uma delas, reinício, depois `SIGTERM` gracioso (sai 0) e reinício das 3. Depois da quiescência: invariantes de todas as wallets; **todo pedido que recebeu 2xx tem exatamente um efeito** (o teste mantém o seu próprio registro dos desfechos); todos os eventos publicados; filas e DLQ vazias; um replay de pedidos antigos, depois de reiniciar tudo, devolve o estado gravado (idempotência não é memória).
 
 ## 7. Catálogo: queda e caos [nosso, DESIGN 6.9]
+
 Proxy TCP entre o app e o PG e entre o app e o SQS; tempos reduzidos por env. Sempre afirmar: zero DLQ, volta **sem reiniciar o app**, `saldo == Σ ledger`, nenhum evento perdido, duplicata inofensiva.
+
 - **X-1 PG parado (`drop`).** Com carga HTTP e SQS: POST de aposta dá 503 com `Retry-After: 1` e nunca 500; `ready` 503; `live` 200; o consumer para de receber (fila mantém as mensagens, DLQ vazia, `circuit_breaker_open == 1`); na volta tudo é processado uma vez só. Caso: 20 apostas de 1,00 sobre 100,00, latência de 15 ms, queda no meio, saldo parado durante a queda, saldo final 80,00 com 20 débitos distintos.
 - **X-2 PG congelado (`blackhole`).** 503 em menos de `STATEMENT_TIMEOUT_MS` mais margem (menos de 8 s); o timeout de handler dispara a sonda e o circuito abre mesmo sem erro de conexão; DLQ vazia; volta ao liberar.
 - **X-3 SQS cortado** por 10 s (60 s em produção) com 100 apostas HTTP em 3 processos: todas `PROCESSED`, o backlog da outbox cresce e `outbox_lag_seconds` sobe, o p99 do HTTP não degrada, `ready` 503; na volta toda a outbox sai com os mesmos `eventId`.
@@ -84,6 +96,7 @@ Proxy TCP entre o app e o PG e entre o app e o SQS; tempos reduzidos por env. Se
 - **X-8 Sentinelas do emulador.** O bloqueio de grupo FIFO e o `MessageGroupId` de 129 caracteres: o teste falha se a versão da imagem mudar a semântica.
 
 ## 8. Catálogo: adicionais [nosso]
+
 - **A-1** varredura: nenhum `number` em caminho de dinheiro, nenhum `FOR UPDATE` sem `SKIP LOCKED` em `src/`, o domínio não importa ORM nem Nest.
 - **A-2** meta: os testes de integração, concorrência e caos não importam biblioteca de mock para `pg` nem para o SDK do SQS (exceção documentada: I-4.3); nenhum teste termina cedo sem asserção; todo gancho declarado tem teste que o aciona.
 - **A-3** deadlock do `FOR KEY SHARE`: duas transações inserem antes de qualquer lock e ambas terminam, sem retry na camada de transação; log de SQL prova `lock < INSERT`; replay HTTP sem `for update` nem `insert`.
@@ -94,10 +107,12 @@ Proxy TCP entre o app e o PG e entre o app e o SQS; tempos reduzidos por env. Se
 - **A-8** guarda de ambiente: recusa URL, banco e porta errados e `MIKRO_ORM_*`.
 
 ## 9. Teste de carga (`bun run test:load`) [spec: diferencial]
+
 **Objetivo.** Medir o sistema com honestidade e provar que a correção resiste à carga. A spec: "registre ambiente, metodologia, throughput, p50/p95/p99, taxa de erro, conflitos de concorrência e outbox lag. Não há meta de RPS: a qualidade do experimento e a honestidade da análise pesam mais que o número bruto."
+
 - **Comando e perfis.** `bun run test:load` (perfil `full`, ≈ 12 min) e `bun run test:load -- --profile smoke` (≤ 60 s, para CI, valida o gerador). Saídas: `docs/LOAD-TEST.md` (relatório) e `load-results/<data>.json`.
 - **Sistema sob teste.** 3 instâncias reais do app (processos), PG e LocalStack em containers. O perfil `full` usa PG com `fsync=on` e `synchronous_commit=on` (durabilidade real; o commit é o teto da wallet quente). Opcional, rotulado à parte: `synchronous_commit=off`.
-- **Gerador.** Script Bun com `fetch` e conexões persistentes. **Aberto** (taxa de chegada constante, latência medida a partir do instante *planejado* do envio, para não esconder fila: omissão coordenada) e **fechado** (N usuários concorrentes), cada fase diz qual. Histograma próprio para p50, p95, p99, p99,9 e máximo.
+- **Gerador.** Script Bun com `fetch` e conexões persistentes. **Aberto** (taxa de chegada constante, latência medida a partir do instante _planejado_ do envio, para não esconder fila: omissão coordenada) e **fechado** (N usuários concorrentes), cada fase diz qual. Histograma próprio para p50, p95, p99, p99,9 e máximo.
 - **Fases** (cada uma com aquecimento de 10 s, regime de 60 s e esfriamento de 5 s no `full`):
   1. **L-1 muitas wallets** (200 wallets): mix 60% `BET`, 25% `WIN`, 10% `LOSS`, 5% reversões de apostas próprias; fechado em 8, 32 e 128 usuários, e aberto a 60% e 80% da saturação encontrada.
   2. **L-2 wallet quente**: todo o tráfego em 1 wallet (e uma variante com 90%); fechado com 24 usuários. Reporta o teto, `wallet_lock_wait_seconds` e 503.
@@ -114,6 +129,7 @@ Proxy TCP entre o app e o PG e entre o app e o SQS; tempos reduzidos por env. Se
 - **Auto-validação do gerador** (o gerador também é código e tem testes, contra um `stub-server` com distribuição de latência conhecida): percentis exatos; o agendador aberto mede a latência a partir do instante planejado (com um stub que trava 500 ms, o p99 aberto ≥ 500 ms e o fechado não); classificação dos desfechos; reconciliação detecta saldo, duplicata e efeito perdido injetados; execução sem nenhuma resposta ok não divide por zero; o relatório sai completo; `smoke` termina em ≤ 60 s.
 
 ## 10. Critérios de aceite por plano
+
 - **Plano 1 (este):** infraestrutura de teste verde com um app de fixture; os 8 cenários C-x e os X-x escritos, **pulados** por capacidade, e vermelhos quando as capacidades forem ligadas sem o app; o gerador de carga verde contra o stub e o `smoke`.
 - **Plano 2 (schema):** liga `schema`: I-1.x, A-3 parte SQL.
 - **Plano 3 (domínio):** U-x.
@@ -124,6 +140,7 @@ Proxy TCP entre o app e o PG e entre o app e o SQS; tempos reduzidos por env. Se
 - **Plano 8 (fechamento):** liga `pool`, C-4 e C-8 completos, X-4, X-5, X-8, A-x, mutação, carga completa, docs; nenhum pulado.
 
 ## 11. Riscos de teste instável e mitigação
+
 - Processo alheio na porta → o boot só vale com o `instanceId` e o `pid` certos.
 - LocalStack saudável antes das filas existirem → espera pelo `/_localstack/init/ready` e criação de filas com nova tentativa.
 - Resíduo entre suítes (eventos de uma execução publicados por outra) → banco por suíte, fila por execução, prefixo único.

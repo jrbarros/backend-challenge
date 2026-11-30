@@ -1,7 +1,7 @@
 // Money: an exact amount in a currency. Cents are a bigint, so there is no rounding to do and nothing is lost above 2^53; the scale is
 // fixed at 2. The input contract is strict (one spelling per value, so one hash per request): an amount comes as a string of at most 16
 // integer digits and exactly two decimals, never a number.
-import { CurrencyMismatchError, InvalidMoneyError } from './errors';
+import { CurrencyMismatchError, InvalidMoneyError } from "./errors";
 
 export interface MoneyProps {
   amount: string;
@@ -17,13 +17,22 @@ const CURRENCY = /^[A-Z]{3}$/;
 export const MAX_BALANCE_CENTS = 10n ** 20n - 1n;
 
 function assertCurrency(currency: unknown): asserts currency is string {
-  if (typeof currency !== 'string' || !CURRENCY.test(currency)) throw new InvalidMoneyError('CURRENCY', 'currency must be three capital letters');
+  if (typeof currency !== "string" || !CURRENCY.test(currency))
+    throw new InvalidMoneyError(
+      "CURRENCY",
+      "currency must be three capital letters",
+    );
 }
 
 function parse(pattern: RegExp, amount: unknown, what: string): bigint {
-  if (typeof amount !== 'string') throw new InvalidMoneyError('NOT_A_STRING', `${what} must be a string`);
+  if (typeof amount !== "string")
+    throw new InvalidMoneyError("NOT_A_STRING", `${what} must be a string`);
   const match = pattern.exec(amount);
-  if (!match) throw new InvalidMoneyError('FORMAT', `${what} is not a decimal string with two decimals`);
+  if (!match)
+    throw new InvalidMoneyError(
+      "FORMAT",
+      `${what} is not a decimal string with two decimals`,
+    );
   return BigInt(match[1]!) * 100n + BigInt(match[2]!);
 }
 
@@ -38,13 +47,13 @@ export class Money {
   // The contract of the API and the queue.
   static from(props: MoneyProps): Money {
     assertCurrency(props?.currency);
-    return new Money(parse(INPUT, props.amount, 'amount'), props.currency);
+    return new Money(parse(INPUT, props.amount, "amount"), props.currency);
   }
 
   // What the database stores: up to 18 integer digits, never negative.
   static fromStored(amount: string, currency: string): Money {
     assertCurrency(currency);
-    return new Money(parse(STORED, amount, 'stored amount'), currency);
+    return new Money(parse(STORED, amount, "stored amount"), currency);
   }
 
   static fromCents(cents: bigint, currency: string): Money {
@@ -97,9 +106,12 @@ export class Money {
   }
 
   toJSON(): MoneyProps {
-    const sign = this.cents < 0n ? '-' : '';
+    const sign = this.cents < 0n ? "-" : "";
     const abs = this.cents < 0n ? -this.cents : this.cents;
-    return { amount: `${sign}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`, currency: this.currency };
+    return {
+      amount: `${sign}${abs / 100n}.${String(abs % 100n).padStart(2, "0")}`,
+      currency: this.currency,
+    };
   }
 
   toString(): string {
@@ -108,6 +120,9 @@ export class Money {
   }
 
   private assertSameCurrency(other: Money): void {
-    if (other.currency !== this.currency) throw new CurrencyMismatchError(`cannot combine ${this.currency} with ${other.currency}`);
+    if (other.currency !== this.currency)
+      throw new CurrencyMismatchError(
+        `cannot combine ${this.currency} with ${other.currency}`,
+      );
   }
 }

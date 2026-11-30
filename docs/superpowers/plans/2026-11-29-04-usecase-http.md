@@ -63,10 +63,12 @@ docs/adr/0004-lock-order.md  0005-idempotency.md  0006-reversals.md
 ### Task 1: Configuration and logging
 
 **Files:**
+
 - Create: `src/config/config.ts`, `src/shared/logger.ts`
 - Test: `src/config/config.test.ts`, `src/shared/logger.test.ts`
 
 **Interfaces:**
+
 - `type Role = 'http' | 'consumer' | 'publisher' | 'worker'`; `loadConfig(env: Record<string, string | undefined>): Config`, throws `ConfigError` (message names the variable, never prints a URL's password).
 - `interface Config { nodeEnv: 'development' | 'test' | 'production'; roles: ReadonlySet<Role>; port: number; instanceId: string; databaseUrl: string; aws: { endpoint?: string; region: string }; sqs: { commandQueueUrl?: string; dlqUrl?: string; eventsQueueUrl?: string }; faultInjection?: FaultPoint; logLevel: string; timings: Timings }`; `Timings` has one numeric field per variable of the TEST-DESIGN section 3 list with its production default (`pendingTtlMs`, `pendingBackoffBaseMs`, `pendingBackoffCapMs`, `pendingPollMs`, `recoveryGraceMs`, `outboxLeaseMs`, `outboxPollMs`, `sqsVisibilityTimeoutS`, `sqsLongPollS`, `handlerTimeoutMs`, `breakerCooldownMinMs`, `breakerCooldownMaxMs`, `lockTimeoutMs`, `statementTimeoutMs`, `idleInTransactionTimeoutMs` (15000), `dbPoolMax` (10), `dbAcquireTimeoutMs` (3000), `walletMaxInFlight`, `walletMaxQueue`, `walletMaxWaitMs`, `messageMaxFailures`, `shutdownGraceMs`).
 - Rules: `APP_ROLES` is a comma list, default all four, unknown role is an error; `consumer` needs `SQS_COMMAND_QUEUE_URL` and `SQS_DLQ_URL`, `publisher` needs `SQS_EVENTS_QUEUE_URL`; when both the command and the events URL are set and equal the boot fails; `FAULT_INJECTION` must be empty or one of `FAULT_POINTS`, and a non-empty value with `NODE_ENV` other than `test` fails the boot (A-7, config half); a timing variable must be a positive integer (`"false"`, `"0x10"`, `"1e3"` are errors); `NODE_ENV` unset is an error (no silent `development` default for a service that can run hooks); `PORT` 1 to 65535.
@@ -89,11 +91,13 @@ Expected: PASS.
 ### Task 2: The database layer
 
 **Files:**
+
 - Create: `src/database/database.ts`, `src/database/db-error.ts`, `src/database/entities.ts`, `test/support/app-db.ts`
 - Modify: `src/database/orm.ts` (create the ORM with `connect: false`: a boot with Postgres down must not crash the process)
 - Test: `test/integration/app/database.test.ts`
 
 **Interfaces:**
+
 - `interface Tx { query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>; execute(sql: string, params?: unknown[]): Promise<number> }` (both go through `(em.getTransactionContext() as Knex.Transaction).raw`; `execute` returns `rowCount`).
 - `class Database`: `static create(o: { databaseUrl: string; poolMax: number; acquireTimeoutMs: number; lockTimeoutMs: number; statementTimeoutMs: number; idleInTransactionTimeoutMs: number; queryTimeoutMs?: number; connectTimeoutMs?: number; onQuery?: (sql: string) => void }): Promise<Database>` (`queryTimeoutMs` is the **client-side** bound handed to the `pg` connection, default `statementTimeoutMs + 1000`, and `connectTimeoutMs` default 2000: a frozen server never answers, so the server-side `statement_timeout` cannot fire and only these two make a request fail in bounded time; both errors are `TRANSIENT_INFRA`); `transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>` (new `em.fork()`, `em.transactional`, the first statement is the single `set_config` call for the three timeouts; on `40P01` or `40001` it re-runs `fn` in a new transaction, at most 3 attempts in total; other errors are rethrown as `DbError`); `read<T>(sql: string, params?: unknown[]): Promise<T[]>` (autocommit on the pool through `em.getKnex().raw`); `em(): EntityManager` (a fork, for the read model); `ping(timeoutMs: number): Promise<void>`; `close(): Promise<void>`. `onQuery` is wired to the knex `query` event for tests (A-3 reads the order of statements).
 - `class DbError extends Error { kind: DbFailure; sqlstate?: string; constraint?: string; cause: unknown }` and `toDbError(e: unknown): DbError`: uses `classifySqlState`; errors without SQLSTATE that mean "no usable connection" (`ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, `EPIPE`, "Connection terminated", "Connection ended unexpectedly", "Timeout acquiring a connection", a tarn `TimeoutError`) are `TRANSIENT_INFRA`; anything else `UNKNOWN`.
@@ -117,10 +121,12 @@ Expected: PASS.
 ### Task 3: Error catalog, problem filter and edge schemas
 
 **Files:**
+
 - Create: `src/shared/errors.ts`, `src/shared/http/problem.filter.ts`, `src/shared/http/edge.ts`, `src/shared/cursor.ts`, `src/modules/wagering/http/wagering.schemas.ts`, `src/modules/wallet/http/wallet.schemas.ts`
 - Test: `src/shared/errors.test.ts`, `src/shared/cursor.test.ts`, `src/modules/wagering/http/wagering.schemas.test.ts`, `src/modules/wallet/http/wallet.schemas.test.ts`
 
 **Interfaces:**
+
 - `errors.ts`: `type ErrorCode` (every code of DESIGN 7 plus `ROUTE_NOT_FOUND`, `INVALID_CURSOR`, `TRANSACTION_NOT_FOUND`); `ERROR_CATALOG: Record<ErrorCode, { status: number; retryable: boolean; retryAfterS?: number }>`; `class AppError extends Error { code: ErrorCode; status: number; retryable: boolean; retryAfterS?: number; constructor(code: ErrorCode, o?: { status?: number; detail?: string }) }` (the optional `status` is for `WALLET_NOT_FOUND` only: 422 by default, 404 on GET); `toAppError(e: unknown): AppError` maps `AppError` as is, `DbError` by kind (`RETRY_TRANSACTION` exhausted and `TRANSIENT_INFRA` give `TRANSIENT_DB_ERROR` or `DEPENDENCY_UNAVAILABLE` (the latter for connection and pool errors), `LOCK_TIMEOUT` gives `LOCK_TIMEOUT`, `INVARIANT` gives `INTERNAL_INVARIANT_VIOLATION`, `UNKNOWN` gives `INTERNAL_ERROR`), `ZodError` and body-parser errors to `INVALID_PAYLOAD`, an Express 404 to `ROUTE_NOT_FOUND`, everything else `INTERNAL_ERROR`.
 - `problem.filter.ts`: a Nest `ExceptionFilter` that answers `application/problem+json` `{ type: 'about:blank', title, status, errorCode, detail?, correlationId, retryable }` and the `Retry-After` header from the catalog; it logs `error`-level only for 5xx.
 - `edge.ts`: `const uuidLower`, `const text(max)` (1..max, `^\P{Cc}+$` with the `u` flag), `parseMoney` (uses `Money.from`, issue path `money` becomes `INVALID_MONEY`), and `parseOrThrow<T>(schema, data): T` that turns a `ZodError` into an `AppError`: a path under `money` is `INVALID_MONEY`, the `kind` path is `INVALID_KIND`, anything else `INVALID_PAYLOAD`.
@@ -145,10 +151,12 @@ Expected: PASS.
 ### Task 4: Repositories and wallet creation
 
 **Files:**
+
 - Create: `src/modules/wallet/infrastructure/wallet.repository.ts`, `ledger.repository.ts`, `src/modules/wagering/infrastructure/transaction.repository.ts`, `src/modules/messaging/infrastructure/outbox.repository.ts`, `src/modules/wallet/application/create-wallet.ts`
 - Test: `test/integration/app/repositories.test.ts`, `test/integration/app/create-wallet.test.ts`
 
 **Interfaces** (every method takes the `Tx` first; SQL only, no ORM calls; each maps rows to the domain types of plan 3):
+
 - `WalletRepository`: `lockForUpdate(tx, id): Promise<Wallet | undefined>` (`... FOR NO KEY UPDATE`), `insert(tx, wallet)`, `updateBalance(tx, wallet, expectedVersion): Promise<void>` (`UPDATE wallets SET balance = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?`, throws `InvariantError` unless exactly one row changed).
 - `LedgerRepository`: `insert(tx, entry: WalletLedgerEntry)`.
 - `TransactionRepository`: `findIdentities(runner: Tx | Database, providerId, idempotencyKey, externalTransactionId): Promise<{ byKey?: StoredRow; byExternal?: StoredRow }>` (one statement with `(idempotency_key = ? OR external_transaction_id = ?)`; `StoredRow` carries the identity fields, status, failure code, kind, result balance, reference id, wallet id), `claim(tx, tx: WagerTransaction): Promise<boolean>` (`INSERT ... ON CONFLICT DO NOTHING RETURNING id`, true when a row came back), `findReference(tx, providerId, referenceExternalTransactionId): Promise<ReferenceView | undefined>` (including `reversed` through `EXISTS (... status = 'PROCESSED' AND kind IN ('REFUND','ROLLBACK'))`), `finalize(tx, state)` (the `UPDATE` to a final or `PENDING_REFERENCE` status with processed_at, failure code, reference id, result balance, expires_at, next_attempt_at), `insertFailed(tx, ...)` (`ON CONFLICT DO NOTHING`), `insertProcessedOpening(tx, ...)`.
@@ -172,10 +180,12 @@ Expected: PASS.
 ### Task 5: The use case `ProcessWagerTransaction` (in process)
 
 **Files:**
+
 - Create: `src/modules/wagering/application/process-wager-transaction.ts`, `src/modules/wagering/application/wallet-admission.ts`, `src/modules/observability/metrics.ts`
 - Test: `src/modules/wagering/application/wallet-admission.test.ts`, `test/integration/app/process-wager.test.ts`, `test/integration/app/lock-order.test.ts`
 
 **Interfaces:**
+
 - `class WalletAdmission`: `constructor(o: { maxInFlight: number; maxQueue: number; maxWaitMs: number })`, `run<T>(walletId: string, fn: () => Promise<T>): Promise<T>`: at most `maxInFlight` run per wallet, others wait in a FIFO queue of at most `maxQueue`; a full queue or a wait over `maxWaitMs` throws `AppError('WALLET_BUSY')` without running `fn`; other wallets are never blocked; a rejected `fn` frees its slot; entries leave the map when idle. In-memory optimisation only, never the guarantee.
 - `metrics.ts`: `class AppMetrics` over a `prom-client` `Registry` of its own, with every metric of the contract registered at construction (names and labels of TEST-DESIGN section 3: `wager_transactions_total{status,kind}`, `idempotent_replays_total`, `idempotency_conflicts_total`, `retries_total`, `dlq_messages_total`, `wallet_lock_wait_seconds`, `wallet_lock_timeouts_total`, `outbox_lag_seconds`, `outbox_pending_total`, `outbox_published_total`, `circuit_breaker_open`, `reconciliation_mismatch_total`, plus `idempotency_unique_retry_total`, `reversal_unique_violation_total`, `http_request_duration_seconds`), methods used by the use case: `transaction(status, kind)`, `replay()`, `conflict()`, `lockWait(seconds)`, `lockTimeout()`, `uniqueRetry()`, `reversalViolation()`; `render(): Promise<string>`.
 - `type SubmitSource = { type: 'HTTP' } | { type: 'SQS'; consumerName: string; messageId: string; envelopeHash: string }` (the SQS branch is implemented in plan 5; in this plan a `SQS` source throws `Error('not implemented')` inside a clearly marked branch).
@@ -200,11 +210,13 @@ Expected: PASS.
 ### Task 6: Application bootstrap, roles, health live, shutdown skeleton
 
 **Files:**
+
 - Create: `src/main.ts`, `src/bootstrap/create-app.ts`, `src/bootstrap/app.module.ts`, `src/bootstrap/shutdown.ts`, `src/database/database.module.ts`, `src/modules/observability/health.controller.ts`, `health.registry.ts`
 - Modify: `.env.test` (`CAPS=schema,domain,health`), `test/concurrency/_setup.ts` (the cluster's `DATABASE_URL` goes through `appUrl(db.url)` from `test/support/app-role.ts` whenever the suite uses the app's own migrations, so the app under test runs as `wagering_app` and a missing grant fails a spec, not production; suites on the fixture migrations of plan 1 keep the owner URL)
 - Test: `src/bootstrap/shutdown.test.ts`, `test/integration/app/boot.test.ts`
 
 **Interfaces:**
+
 - `createApp(config: Config, overrides?: { clock?: Clock; ids?: IdGenerator }): Promise<{ app: INestApplication; close(): Promise<void> }>`: builds the Nest app with the Express adapter, registers the problem filter globally, a middleware that sets the correlation id from `x-correlation-id` (or a new uuid) and answers it in the same header, the JSON body parser with a 100 kb limit, and the modules of the configured roles. `main.ts`: `loadConfig(process.env)` (on `ConfigError` print the message and exit 1), `createApp`, `listen(port, '127.0.0.1')`, register shutdown.
 - Module map: `http` registers the wallet and wagering controllers (tasks 7 to 9); `consumer`, `publisher`, `worker` map to `undefined` for now. The health controller and the metrics controller are always registered, so a publisher-only instance still answers `/health/live`.
 - `HealthRegistry`: `register(name: string, check: () => Promise<'up' | 'down' | 'closed' | 'open'>)`; `GET /health/live` is `200 { status: 'ok', instanceId, pid }`; `GET /health/ready` runs the checks in parallel, each limited to 1000 ms, and answers `200` or `503` with `{ status: 'ok' | 'degraded', checks: { name: value } }`. This plan registers `postgres` (`Database.ping`, which must not hold a pool connection when Postgres is frozen: a dedicated short-lived `pg.Client` with a 1000 ms connect and query timeout, destroyed on failure).
@@ -227,11 +239,13 @@ Expected: PASS; the cluster tests of plan 1 still pass.
 ### Task 7: The write endpoints, and the first black-box specs
 
 **Files:**
+
 - Create: `src/modules/wallet/http/wallet.controller.ts`, `src/modules/wagering/http/wagering.controller.ts`
 - Modify: `src/bootstrap/app.module.ts`, `.env.test` (`CAPS=schema,domain,health,submit`)
 - Test: `test/integration/http/write-endpoints.test.ts`; the specs `test/concurrency/c1-same-bet.spec.ts` (HTTP variant), `c2-balance-race.spec.ts`, `c3-distinct-wallets.spec.ts`, `c7-reference-first.spec.ts` (the three tests that need no worker) run for the first time
 
 **Interfaces:**
+
 - `POST /wallets` -> `201 { id, playerId, balance, version }`, `409 WALLET_ALREADY_EXISTS`, 400 on a bad body.
 - `POST /wagering/transactions` with `Idempotency-Key` -> `201 | 200 | 202 | 422 | 409 | 400 | 503 | 500` per the status map; the body is `{ transactionId, status, balance?, failureCode?, idempotentReplay }`; the status of a replay derives from the stored status. A `SubmitResult` to HTTP mapper lives in the controller file and is the only place that knows the codes.
 
@@ -252,11 +266,13 @@ Expected: PASS for the tests whose capabilities are enabled; the SQS variants of
 ### Task 8: Queries and the ledger cursor
 
 **Files:**
+
 - Create: `src/modules/wallet/application/wallet-queries.ts`
 - Modify: `src/modules/wallet/http/wallet.controller.ts`, `src/modules/wagering/http/wagering.controller.ts`, `.env.test` (add `queries`)
 - Test: `test/integration/http/queries.test.ts`
 
 **Interfaces:**
+
 - `GET /wallets/:id` -> `{ id, playerId, balance, version }`; `GET /wallets/:id/ledger?cursor&limit` -> `{ items: [{ id, transactionId, direction, money, balanceBefore, balanceAfter, walletVersion, createdAt }], nextCursor?: string }` ordered by `walletVersion` descending, `limit` 1 to 200 (default 50, others are 400 `INVALID_PAYLOAD`), `limit + 1` rows read to know whether there is a next page; `GET /wagering/transactions/:id` and `GET /providers/:providerId/wagering/transactions/:externalTransactionId` -> `{ transactionId, providerId, externalTransactionId, walletId, kind, status, money, failureCode?, balance?, referenceTransactionId?, createdAt, processedAt? }`; unknown wallet or transaction is 404 with the same `errorCode` as everywhere (`WALLET_NOT_FOUND` with status 404 here). Reads use the entity schemas through `Database.em()` with `disableIdentityMap`.
 
 - [ ] **Step 1: Write the failing tests** (`needs('queries')`): each endpoint's shape, 404s, a malformed or uppercase id is 400; ledger pagination with 120 entries and `limit` 50 walks three pages without duplicate or gap; inserts between pages (new BETs while paging) never repeat or skip an entry of the original snapshot and the new ones appear only on a fresh first page (I-7.4); a cursor of another wallet, a hand-edited cursor and garbage are 400 `INVALID_CURSOR`; the `CURRENCY_MISMATCH` transaction is consultable by id and by provider and external id with its own currency (I-7.3); `GET` of a `PENDING_REFERENCE` transaction shows the status and no balance.
@@ -276,11 +292,13 @@ Expected: PASS.
 ### Task 9: Reconciliation
 
 **Files:**
+
 - Create: `src/modules/wallet/application/reconcile-wallet.ts`
 - Modify: `src/modules/wallet/http/wallet.controller.ts`, `.env.test` (add `reconcile`)
 - Test: `test/integration/http/reconcile.test.ts`
 
 **Interfaces:**
+
 - `POST /wallets/:id/reconciliation` -> `{ walletId, storedBalance, calculatedBalance, difference, consistent, checkedEntries }`, read only, **one SQL statement** over the wallet and its entries: anchor (the first entry starts at `0.00`), arithmetic per entry, continuity (`lag(balance_after)` equals `balance_before` and versions run `1..n` or `2..n+1` consecutively), and an independent sum (`credits - debits`, `::numeric(38,2)`, `0` for no entries) compared with the stored balance and with the last `balance_after`. `calculatedBalance` is the independent sum, `difference` is `stored - calculated` computed by the database. An inconsistency answers 200 with `consistent: false`, logs `error` once with `walletId` and the failing rules, and increments `reconciliation_mismatch_total` once per run. Unknown wallet is 404 `WALLET_NOT_FOUND`.
 
 - [ ] **Step 1: Write the failing tests** (`needs('reconcile')`): a wallet with opening, bets and a refund is `consistent: true` with `checkedEntries` right; an empty wallet (balance 0, no entries) is consistent with 0 entries; **corrupt one thing at a time** on a per-test wallet using the owner connection of the suite database: disable the single guard trigger that protects that thing (`ALTER TABLE ... DISABLE TRIGGER <name>`), drop the CHECK for the arithmetic case, corrupt, and expect `consistent: false` each time for the wallet balance, the first entry's `balance_before`, one entry's arithmetic, a gap in the chain, and a duplicated version; the metric moved by exactly 1 per reconciliation and a log line with `event: 'reconciliation_mismatch'` appeared in the instance logs; **concurrent BETs during reconciliation never produce a false divergence** (30 reconciliations while 200 BETs run on the same wallet, all `consistent: true`).
@@ -300,11 +318,13 @@ Expected: PASS.
 ### Task 10: Metrics, readiness details and the log contract
 
 **Files:**
+
 - Create: `src/modules/observability/metrics.controller.ts`
 - Modify: `src/modules/observability/metrics.ts` (collectors for the two database gauges), `src/bootstrap/app.module.ts`, `.env.test` (add `metrics`)
 - Test: `test/integration/http/metrics-health.test.ts`
 
 **Interfaces:**
+
 - `GET /metrics` is the registry text. `outbox_pending_total` and `outbox_lag_seconds` are gauges with a `collect()` that reads the database (`count(*)` and `extract(epoch from now() - min(created_at))` of rows with `published_at IS NULL AND failed_at IS NULL`, `0` lag when none) through `Database.read`; **when the read fails the gauge keeps no value for that scrape** (a failed collector never fabricates zero) and `metrics_collect_errors_total` increments. They are database-wide, so scrapers take the max across instances (documented in the code).
 - `http_request_duration_seconds{route,method,status}` histogram from a middleware; route labels use the route pattern, never the raw path.
 
@@ -325,6 +345,7 @@ Expected: PASS.
 ### Task 11: The HTTP tables (I-7.1, I-7.7, I-7.8)
 
 **Files:**
+
 - Test: `test/integration/http/status-table.test.ts`, `edge-table.test.ts`, `catalog-table.test.ts`
 
 **Interfaces:** none produced; these are black-box tables over one three-instance cluster that protect the contract.
@@ -343,6 +364,7 @@ Expected: PASS, or failures that are real app bugs: fix the app, keep the table 
 ### Task 12: Drift guard, scans, ADRs and wrap-up
 
 **Files:**
+
 - Create: `docs/adr/0004-lock-order.md`, `0005-idempotency.md`, `0006-reversals.md`
 - Test: `test/integration/schema/drift.test.ts` (I-1.10), `test/meta/source-scans.test.ts` (A-1, rest)
 

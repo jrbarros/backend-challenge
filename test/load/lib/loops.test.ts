@@ -1,14 +1,20 @@
-import { expect, test } from 'bun:test';
-import { Histogram } from './histogram';
-import { runClosedLoop, runOpenLoop } from './loops';
+import { expect, test } from "bun:test";
+import { Histogram } from "./histogram";
+import { runClosedLoop, runOpenLoop } from "./loops";
 
 // A clock that only moves when somebody sleeps: no real time passes, and nothing drifts.
 const virtualClock = (extraPerSleep = 0) => {
   const clock = { t: 1_000 };
-  return { clock, now: () => clock.t, sleep: async (ms: number) => { clock.t += ms + extraPerSleep; } };
+  return {
+    clock,
+    now: () => clock.t,
+    sleep: async (ms: number) => {
+      clock.t += ms + extraPerSleep;
+    },
+  };
 };
 
-test('open loop launches at the planned rate and does not wait for slow sends', async () => {
+test("open loop launches at the planned rate and does not wait for slow sends", async () => {
   const { clock, now, sleep } = virtualClock();
   const start = clock.t;
   const intended: number[] = [];
@@ -23,19 +29,27 @@ test('open loop launches at the planned rate and does not wait for slow sends', 
     sleep,
   });
   expect(result).toEqual({ sent: 100, maxScheduleLagMs: 0 });
-  expect(intended).toEqual(Array.from({ length: 100 }, (_, i) => start + i * 10));
+  expect(intended).toEqual(
+    Array.from({ length: 100 }, (_, i) => start + i * 10),
+  );
 });
 
-test('open loop launches the sends it is behind on at once, and reports how late the latest one was', async () => {
+test("open loop launches the sends it is behind on at once, and reports how late the latest one was", async () => {
   const { now, sleep } = virtualClock(30); // every sleep takes 30 ms longer than asked
   const lateBy: number[] = [];
-  const result = await runOpenLoop({ ratePerSec: 10, durationMs: 1_000, send: async (at) => void lateBy.push(now() - at), now, sleep });
+  const result = await runOpenLoop({
+    ratePerSec: 10,
+    durationMs: 1_000,
+    send: async (at) => void lateBy.push(now() - at),
+    now,
+    sleep,
+  });
   expect(result.sent).toBe(10); // none dropped for being late
   expect(result.maxScheduleLagMs).toBeGreaterThanOrEqual(30);
   expect(result.maxScheduleLagMs).toBe(Math.max(...lateBy));
 });
 
-test('open loop behind by more than a slot sleeps only for the slots it can still wait for, and the lag is the largest, not the last', async () => {
+test("open loop behind by more than a slot sleeps only for the slots it can still wait for, and the lag is the largest, not the last", async () => {
   const { now, sleep } = virtualClock(250); // every sleep overshoots by 250 ms, more than the 100 ms between slots
   const slept: number[] = [];
   const lateBy: number[] = [];
@@ -56,30 +70,52 @@ test('open loop behind by more than a slot sleeps only for the slots it can stil
   expect(lateBy.at(-1)).toBeLessThan(result.maxScheduleLagMs); // the worst moment was not the last
 });
 
-test('open loop never launches before the instant it planned, even when a sleep wakes up early', async () => {
+test("open loop never launches before the instant it planned, even when a sleep wakes up early", async () => {
   const clock = { t: 1_000 };
   const now = () => clock.t;
-  const sleep = async (ms: number) => { clock.t += ms / 2; }; // wakes up after half of what it was asked
+  const sleep = async (ms: number) => {
+    clock.t += ms / 2;
+  }; // wakes up after half of what it was asked
   const early: number[] = [];
-  const result = await runOpenLoop({ ratePerSec: 10, durationMs: 1_000, send: async (at) => void early.push(at - now()), now, sleep });
+  const result = await runOpenLoop({
+    ratePerSec: 10,
+    durationMs: 1_000,
+    send: async (at) => void early.push(at - now()),
+    now,
+    sleep,
+  });
   expect(result.sent).toBe(10);
   expect(Math.max(...early)).toBeLessThanOrEqual(0); // every launch at or after its instant
   expect(result.maxScheduleLagMs).toBeGreaterThanOrEqual(0);
 });
 
-test('open loop sends nothing when the duration holds no slot, and a fraction of a slot is not one', async () => {
+test("open loop sends nothing when the duration holds no slot, and a fraction of a slot is not one", async () => {
   const { now, sleep } = virtualClock();
   const send = () => Promise.resolve();
-  expect((await runOpenLoop({ ratePerSec: 10, durationMs: 0, send, now, sleep })).sent).toBe(0);
-  expect((await runOpenLoop({ ratePerSec: 10, durationMs: 250, send, now, sleep })).sent).toBe(2); // floor(2.5)
+  expect(
+    (await runOpenLoop({ ratePerSec: 10, durationMs: 0, send, now, sleep }))
+      .sent,
+  ).toBe(0);
+  expect(
+    (await runOpenLoop({ ratePerSec: 10, durationMs: 250, send, now, sleep }))
+      .sent,
+  ).toBe(2); // floor(2.5)
 });
 
-test('open loop passes on the first send that failed, once the plan is launched', async () => {
+test("open loop passes on the first send that failed, once the plan is launched", async () => {
   const { now, sleep } = virtualClock();
-  await expect(runOpenLoop({ ratePerSec: 10, durationMs: 500, send: (at) => Promise.reject(new Error('boom')), now, sleep })).rejects.toThrow('boom');
+  await expect(
+    runOpenLoop({
+      ratePerSec: 10,
+      durationMs: 500,
+      send: (at) => Promise.reject(new Error("boom")),
+      now,
+      sleep,
+    }),
+  ).rejects.toThrow("boom");
 });
 
-test('closed loop keeps `concurrency` sends in flight and waits for them', async () => {
+test("closed loop keeps `concurrency` sends in flight and waits for them", async () => {
   let inFlight = 0;
   let peak = 0;
   const result = await runClosedLoop({
@@ -97,12 +133,16 @@ test('closed loop keeps `concurrency` sends in flight and waits for them', async
   expect(result.sent).toBeLessThanOrEqual(36);
 });
 
-test('closed loop with a clock that never reaches the end does not send', async () => {
-  const result = await runClosedLoop({ concurrency: 2, durationMs: 0, send: () => Promise.resolve() });
+test("closed loop with a clock that never reaches the end does not send", async () => {
+  const result = await runClosedLoop({
+    concurrency: 2,
+    durationMs: 0,
+    send: () => Promise.resolve(),
+  });
   expect(result.sent).toBe(0);
 });
 
-test('open loop reports the stall, closed loop does not', async () => {
+test("open loop reports the stall, closed loop does not", async () => {
   // a server that holds every request until 500 ms after the test began, then answers in 5 ms
   const begin = performance.now();
   const stub = async () => {

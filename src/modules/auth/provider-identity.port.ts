@@ -7,10 +7,12 @@ export interface ProviderIdentity {
 }
 
 export interface ProviderIdentityPort {
-  identify(request: { headers: Record<string, string | undefined> }): Promise<ProviderIdentity | undefined>;
+  identify(request: {
+    headers: Record<string, string | undefined>;
+  }): Promise<ProviderIdentity | undefined>;
 }
 
-export const PROVIDER_IDENTITY = Symbol('PROVIDER_IDENTITY');
+export const PROVIDER_IDENTITY = Symbol("PROVIDER_IDENTITY");
 
 // The one that ships: it knows nobody.
 export class NoopProviderIdentity implements ProviderIdentityPort {

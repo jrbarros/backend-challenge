@@ -1,13 +1,24 @@
 // What a request to submit a transaction has to be, before the use case sees it. HTTP and the queue use the same fields, so one request is one
 // command and one hash through either door (the queue adds the idempotency key to the body; HTTP takes it from the header).
-import { z } from 'zod';
-import { AppError } from '../../../shared/errors';
-import { moneySchema, parseOrThrow, text, uuidLower } from '../../../shared/http/edge';
-import type { Money } from '../../../shared/domain/money';
-import { businessHash } from '../domain/idempotency';
-import type { SubmittedKind } from '../domain/wager-transaction';
+import { z } from "zod";
+import { AppError } from "../../../shared/errors";
+import {
+  moneySchema,
+  parseOrThrow,
+  text,
+  uuidLower,
+} from "../../../shared/http/edge";
+import type { Money } from "../../../shared/domain/money";
+import { businessHash } from "../domain/idempotency";
+import type { SubmittedKind } from "../domain/wager-transaction";
 
-export const KINDS = ['BET', 'WIN', 'LOSS', 'REFUND', 'ROLLBACK'] as const satisfies readonly SubmittedKind[];
+export const KINDS = [
+  "BET",
+  "WIN",
+  "LOSS",
+  "REFUND",
+  "ROLLBACK",
+] as const satisfies readonly SubmittedKind[];
 
 // The business fields of a request, as the queue repeats them in `data`.
 export const submitFields = {
@@ -40,21 +51,66 @@ export interface SubmitCommand {
 
 // The rules of the contract that do not fit in a field: an amount above zero (a LOSS carries the bet as information and may be 0.00), and the
 // reference a REFUND or a ROLLBACK reverses.
-export function toCommand(fields: z.output<typeof submitBodySchema>, idempotencyKey: string): SubmitCommand {
-  if (fields.kind !== 'LOSS' && !fields.money.isPositive()) throw new AppError('INVALID_MONEY', { detail: `money.amount: must be above zero for a ${fields.kind}` });
-  if ((fields.kind === 'REFUND' || fields.kind === 'ROLLBACK') && fields.referenceExternalTransactionId === undefined) {
-    throw new AppError('INVALID_PAYLOAD', { detail: `referenceExternalTransactionId: a ${fields.kind} needs the transaction it reverses` });
+export function toCommand(
+  fields: z.output<typeof submitBodySchema>,
+  idempotencyKey: string,
+): SubmitCommand {
+  if (fields.kind !== "LOSS" && !fields.money.isPositive())
+    throw new AppError("INVALID_MONEY", {
+      detail: `money.amount: must be above zero for a ${fields.kind}`,
+    });
+  if (
+    (fields.kind === "REFUND" || fields.kind === "ROLLBACK") &&
+    fields.referenceExternalTransactionId === undefined
+  ) {
+    throw new AppError("INVALID_PAYLOAD", {
+      detail: `referenceExternalTransactionId: a ${fields.kind} needs the transaction it reverses`,
+    });
   }
-  const { providerId, externalTransactionId, playerId, walletId, roundId, gameId, kind, money, referenceExternalTransactionId } = fields;
+  const {
+    providerId,
+    externalTransactionId,
+    playerId,
+    walletId,
+    roundId,
+    gameId,
+    kind,
+    money,
+    referenceExternalTransactionId,
+  } = fields;
   return {
-    providerId, externalTransactionId, idempotencyKey, playerId, walletId, roundId, gameId, kind, money,
-    ...(referenceExternalTransactionId === undefined ? {} : { referenceExternalTransactionId }),
-    payloadHash: businessHash({ providerId, externalTransactionId, playerId, walletId, roundId, gameId, kind, money: money.toJSON(), referenceExternalTransactionId }),
+    providerId,
+    externalTransactionId,
+    idempotencyKey,
+    playerId,
+    walletId,
+    roundId,
+    gameId,
+    kind,
+    money,
+    ...(referenceExternalTransactionId === undefined
+      ? {}
+      : { referenceExternalTransactionId }),
+    payloadHash: businessHash({
+      providerId,
+      externalTransactionId,
+      playerId,
+      walletId,
+      roundId,
+      gameId,
+      kind,
+      money: money.toJSON(),
+      referenceExternalTransactionId,
+    }),
   };
 }
 
-export function parseSubmit(body: unknown, header: string | undefined): SubmitCommand {
-  if (header === undefined || header === '') throw new AppError('MISSING_IDEMPOTENCY_KEY');
+export function parseSubmit(
+  body: unknown,
+  header: string | undefined,
+): SubmitCommand {
+  if (header === undefined || header === "")
+    throw new AppError("MISSING_IDEMPOTENCY_KEY");
   const idempotencyKey = parseOrThrow(idempotencyKeySchema, header);
   return toCommand(parseOrThrow(submitBodySchema, body), idempotencyKey);
 }

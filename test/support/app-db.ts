@@ -1,10 +1,10 @@
 // A database for tests that run the application's own code in the test process: the schema database of plan 2 and a `Database` of the app
 // connected to it as the runtime role (a missing grant fails here, not in production), with every statement it issues recorded in `queries`.
-import { afterAll } from 'bun:test';
-import { Database, type DatabaseOptions } from '../../src/database/database';
-import { useSchemaDb } from '../integration/schema/_db';
-import { appUrl } from './app-role';
-import type { SqlClient } from './sql';
+import { afterAll } from "bun:test";
+import { Database, type DatabaseOptions } from "../../src/database/database";
+import { useSchemaDb } from "../integration/schema/_db";
+import { appUrl } from "./app-role";
+import type { SqlClient } from "./sql";
 
 export interface AppDb {
   db: Database;
@@ -14,7 +14,9 @@ export interface AppDb {
   queries: string[];
 }
 
-export function useAppDb(options: Partial<DatabaseOptions> = {}): () => Promise<AppDb> {
+export function useAppDb(
+  options: Partial<DatabaseOptions> = {},
+): () => Promise<AppDb> {
   const schema = useSchemaDb();
   let made: Promise<AppDb> | undefined;
   afterAll(async () => {

@@ -2,9 +2,9 @@
 //   forward    bytes flow both ways; every chunk is delayed by the latency, in each direction
 //   drop       the listener closes (new connections are refused) and every open connection is reset
 //   blackhole  connections are accepted and nothing is answered; bytes are held and flow again, in order, on forward
-import type { Socket, TCPSocketListener } from 'bun';
+import type { Socket, TCPSocketListener } from "bun";
 
-export type ProxyMode = 'forward' | 'drop' | 'blackhole';
+export type ProxyMode = "forward" | "drop" | "blackhole";
 export interface TcpProxy {
   port: number;
   setMode(mode: ProxyMode): void;
@@ -14,15 +14,28 @@ export interface TcpProxy {
 }
 
 // One direction of one connection. The end of the stream is a null chunk, so a close never overtakes the bytes before it.
-interface Pipe { queue: { at: number; chunk: Uint8Array | null }[]; to?: Socket<Link>; timer?: ReturnType<typeof setTimeout> }
-interface Link { client: Socket<Link>; upstream?: Socket<Link>; toUpstream: Pipe; toClient: Pipe; open: number }
+interface Pipe {
+  queue: { at: number; chunk: Uint8Array | null }[];
+  to?: Socket<Link>;
+  timer?: ReturnType<typeof setTimeout>;
+}
+interface Link {
+  client: Socket<Link>;
+  upstream?: Socket<Link>;
+  toUpstream: Pipe;
+  toClient: Pipe;
+  open: number;
+}
 
 // shortcut: chunks wait in the queue as Bun hands them over, without a copy. Bun 1.3.5 gives each data callback its own Buffer
 // (8 connections x 4 MB held until the end came out intact); if an upgrade reuses it, copy with Uint8Array.from(chunk) in `push`.
 // shortcut: a client that closes during a blackhole has its end of stream held with its bytes and the upstream sees both on forward;
 // a drop or close() discards them.
-export async function startTcpProxy(target: { host: string; port: number }, listenPort = 0): Promise<TcpProxy> {
-  let mode: ProxyMode = 'forward';
+export async function startTcpProxy(
+  target: { host: string; port: number },
+  listenPort = 0,
+): Promise<TcpProxy> {
+  let mode: ProxyMode = "forward";
   let latencyMs = 0;
   let closed = false;
   let listener: TCPSocketListener<Link> | undefined;
@@ -31,7 +44,7 @@ export async function startTcpProxy(target: { host: string; port: number }, list
   // Writes what is due, in order. A write the socket only took in part stops here and goes on at the socket's drain.
   const pump = (pipe: Pipe): void => {
     clearTimeout(pipe.timer); // one timer per pipe
-    while (pipe.to && mode === 'forward' && pipe.queue.length) {
+    while (pipe.to && mode === "forward" && pipe.queue.length) {
       const head = pipe.queue[0];
       const due = head.at - performance.now();
       if (due > 0) {
@@ -67,11 +80,16 @@ export async function startTcpProxy(target: { host: string; port: number }, list
 
   const listen = (port: number): TCPSocketListener<Link> =>
     Bun.listen<Link>({
-      hostname: '127.0.0.1',
+      hostname: "127.0.0.1",
       port,
       socket: {
         open(client) {
-          const link: Link = { client, open: 2, toUpstream: { queue: [] }, toClient: { queue: [], to: client } };
+          const link: Link = {
+            client,
+            open: 2,
+            toUpstream: { queue: [] },
+            toClient: { queue: [], to: client },
+          };
           client.data = link;
           links.add(link);
           void Bun.connect<Link>({
@@ -108,11 +126,11 @@ export async function startTcpProxy(target: { host: string; port: number }, list
   return {
     port,
     setMode(next) {
-      if (closed) throw new Error('tcp proxy is closed');
+      if (closed) throw new Error("tcp proxy is closed");
       mode = next;
-      if (next === 'drop') return dropAll();
+      if (next === "drop") return dropAll();
       listener ??= listen(port); // back from a drop: same port
-      if (next === 'forward') {
+      if (next === "forward") {
         for (const link of links) {
           pump(link.toUpstream); // release what a blackhole held
           pump(link.toClient);

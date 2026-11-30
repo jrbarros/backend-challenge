@@ -4,7 +4,9 @@
 // was stopped.
 export const STALL_LIMIT_MS = 10_000; // a busy generator is late by a fraction of a second; ten seconds late is a run that was stopped
 
-export function watchForStalls(o: { everyMs?: number; now?: () => number } = {}): { stop(): number } {
+export function watchForStalls(
+  o: { everyMs?: number; now?: () => number } = {},
+): { stop(): number } {
   const everyMs = o.everyMs ?? 1_000;
   const now = o.now ?? Date.now;
   let last = now();

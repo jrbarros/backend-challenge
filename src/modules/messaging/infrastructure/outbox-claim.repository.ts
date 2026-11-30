@@ -1,7 +1,7 @@
 // The read side of the outbox for the publisher: it claims events in one statement in autocommit, so nothing holds a transaction open while the
 // events are sent, and it records what became of them. A claim is a lease: a token and a time. A publisher that dies leaves a lease that expires,
 // and the next one takes the same events: that is all the recovery there is.
-import type { Database } from '../../../database/database';
+import type { Database } from "../../../database/database";
 
 export interface ClaimedEvent {
   id: string;
@@ -106,7 +106,15 @@ export interface ClaimOptions {
 // for long. Measured against 100 000 pending events of 1 500 wallets: 10 ms a claim with five, 16 ms with ten.
 const REACH = 5;
 // The parameters of CLAIM_SQL, in the order of its placeholders.
-export const claimParams = (o: ClaimOptions): (string | number)[] => [o.maxTotal * REACH, o.maxTotal * REACH, o.maxTotal, o.maxPerAggregate, o.maxTotal, o.token, o.leaseMs];
+export const claimParams = (o: ClaimOptions): (string | number)[] => [
+  o.maxTotal * REACH,
+  o.maxTotal * REACH,
+  o.maxTotal,
+  o.maxPerAggregate,
+  o.maxTotal,
+  o.token,
+  o.leaseMs,
+];
 
 interface Row {
   id: string;
@@ -118,21 +126,28 @@ interface Row {
 }
 
 // An array goes in as the text of a Postgres array and is cast: knex would otherwise expand it into a list of parameters.
-const uuids = (ids: string[]): string => `{${ids.join(',')}}`;
+const uuids = (ids: string[]): string => `{${ids.join(",")}}`;
 
 export class OutboxClaimRepository {
   constructor(private readonly db: Database) {}
 
   async claim(o: ClaimOptions): Promise<ClaimedEvent[]> {
     const rows = await this.db.query<Row>(CLAIM_SQL, claimParams(o));
-    return rows.map((r) => ({ id: r.id, aggregateId: r.aggregate_id, seq: r.seq_text, eventType: r.event_type, payload: r.payload, attempts: r.attempts }));
+    return rows.map((r) => ({
+      id: r.id,
+      aggregateId: r.aggregate_id,
+      seq: r.seq_text,
+      eventType: r.event_type,
+      payload: r.payload,
+      attempts: r.attempts,
+    }));
   }
 
   // The only proof of delivery is what SQS reported as Successful, and a late mark by a slow owner is still true: no token needed.
   async markPublished(ids: string[]): Promise<number> {
     if (ids.length === 0) return 0;
     const rows = await this.db.query(
-      'update outbox_messages set published_at = now(), lease_token = null, locked_until = null where id = any(?::uuid[]) and published_at is null returning id',
+      "update outbox_messages set published_at = now(), lease_token = null, locked_until = null where id = any(?::uuid[]) and published_at is null returning id",
       [uuids(ids)],
     );
     return rows.length;
@@ -140,7 +155,12 @@ export class OutboxClaimRepository {
 
   // Tries again later, twice as long for each attempt already made (the exponent stops at 20 so that a long-failing row cannot overflow it),
   // and only for the owner of the lease: an old owner must not reschedule rows that another publisher holds now.
-  async scheduleRetry(o: { ids: string[]; token: string; baseMs?: number; capMs?: number }): Promise<number> {
+  async scheduleRetry(o: {
+    ids: string[];
+    token: string;
+    baseMs?: number;
+    capMs?: number;
+  }): Promise<number> {
     if (o.ids.length === 0) return 0;
     const rows = await this.db.query(
       `update outbox_messages
@@ -155,7 +175,11 @@ export class OutboxClaimRepository {
   }
 
   // A permanent failure of one event (not of the queue): it stops holding back its aggregate. Also only for the owner of the lease.
-  async markFailed(o: { ids: string[]; token: string; code: string }): Promise<number> {
+  async markFailed(o: {
+    ids: string[];
+    token: string;
+    code: string;
+  }): Promise<number> {
     if (o.ids.length === 0) return 0;
     const rows = await this.db.query(
       `update outbox_messages set failed_at = now(), failure_code = ?, lease_token = null, locked_until = null

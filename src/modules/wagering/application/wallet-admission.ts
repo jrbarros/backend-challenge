@@ -2,7 +2,7 @@
 // bounded size and bounded time, and what does not fit is told to come back (WALLET_BUSY, a 503). It keeps the pool from filling with
 // requests that would only wait for the same row lock, and it keeps a stuck wallet from taking the process with it: other wallets never wait.
 // It is an optimisation and never the guarantee: with three instances the requests still meet at the database, which is what decides.
-import { AppError } from '../../../shared/errors';
+import { AppError } from "../../../shared/errors";
 
 interface Waiter {
   resolve: () => void;
@@ -17,7 +17,13 @@ interface Slot {
 export class WalletAdmission {
   private readonly slots = new Map<string, Slot>();
 
-  constructor(private readonly o: { maxInFlight: number; maxQueue: number; maxWaitMs: number }) {}
+  constructor(
+    private readonly o: {
+      maxInFlight: number;
+      maxQueue: number;
+      maxWaitMs: number;
+    },
+  ) {}
 
   async run<T>(walletId: string, fn: () => Promise<T>): Promise<T> {
     const slot = this.slots.get(walletId) ?? { inFlight: 0, queue: [] };
@@ -27,7 +33,7 @@ export class WalletAdmission {
     } else {
       if (slot.queue.length >= this.o.maxQueue) {
         this.forgetIfIdle(walletId, slot);
-        throw new AppError('WALLET_BUSY');
+        throw new AppError("WALLET_BUSY");
       }
       await new Promise<void>((resolve, reject) => {
         const waiter: Waiter = {
@@ -35,7 +41,7 @@ export class WalletAdmission {
           reject,
           timer: setTimeout(() => {
             slot.queue.splice(slot.queue.indexOf(waiter), 1);
-            reject(new AppError('WALLET_BUSY'));
+            reject(new AppError("WALLET_BUSY"));
           }, this.o.maxWaitMs),
         };
         slot.queue.push(waiter);
@@ -66,6 +72,7 @@ export class WalletAdmission {
   }
 
   private forgetIfIdle(walletId: string, slot: Slot): void {
-    if (slot.inFlight === 0 && slot.queue.length === 0) this.slots.delete(walletId);
+    if (slot.inFlight === 0 && slot.queue.length === 0)
+      this.slots.delete(walletId);
   }
 }

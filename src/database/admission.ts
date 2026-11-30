@@ -1,4 +1,4 @@
-import { AppError } from '../shared/errors';
+import { AppError } from "../shared/errors";
 
 export interface AdmissionState {
   active: number;
@@ -17,15 +17,19 @@ export class DatabaseAdmission {
   private readonly queue: Waiter[] = [];
   private closed = false;
 
-  constructor(private readonly o: {
-    maxInFlight: number;
-    maxQueue: number;
-    maxWaitMs: number;
-    onChange?: (state: AdmissionState) => void;
-    onReject?: () => void;
-  }) {}
+  constructor(
+    private readonly o: {
+      maxInFlight: number;
+      maxQueue: number;
+      maxWaitMs: number;
+      onChange?: (state: AdmissionState) => void;
+      onReject?: () => void;
+    },
+  ) {}
 
-  get state(): AdmissionState { return { active: this.active, queued: this.queue.length }; }
+  get state(): AdmissionState {
+    return { active: this.active, queued: this.queue.length };
+  }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
     if (this.closed) throw this.busy();
@@ -36,7 +40,9 @@ export class DatabaseAdmission {
       if (this.queue.length >= this.o.maxQueue) throw this.busy();
       await new Promise<void>((resolve, reject) => {
         const waiter: Waiter = {
-          resolve, reject, deadline: performance.now() + this.o.maxWaitMs,
+          resolve,
+          reject,
+          deadline: performance.now() + this.o.maxWaitMs,
           timer: setTimeout(() => {
             const index = this.queue.indexOf(waiter);
             if (index < 0) return;
@@ -49,8 +55,11 @@ export class DatabaseAdmission {
         this.changed();
       });
     }
-    try { return await fn(); }
-    finally { this.release(); }
+    try {
+      return await fn();
+    } finally {
+      this.release();
+    }
   }
 
   close(): void {
@@ -77,9 +86,11 @@ export class DatabaseAdmission {
     this.changed();
   }
 
-  private changed(): void { this.o.onChange?.(this.state); }
+  private changed(): void {
+    this.o.onChange?.(this.state);
+  }
   private busy(): AppError {
     this.o.onReject?.();
-    return new AppError('SERVICE_BUSY');
+    return new AppError("SERVICE_BUSY");
   }
 }

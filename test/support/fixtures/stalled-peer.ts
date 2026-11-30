@@ -7,7 +7,7 @@ const [role, portArg, bytesArg, stallArg] = process.argv.slice(2);
 const port = Number(portArg);
 const bytes = Number(bytesArg);
 const stallMs = Number(stallArg);
-const hash = new Bun.CryptoHasher('sha1');
+const hash = new Bun.CryptoHasher("sha1");
 let seen = 0;
 
 const reading = {
@@ -15,26 +15,26 @@ const reading = {
     hash.update(chunk);
     seen += chunk.length;
     if (seen < bytes) return;
-    await Bun.write(Bun.stdout, `${hash.digest('hex')}\n`);
+    await Bun.write(Bun.stdout, `${hash.digest("hex")}\n`);
     process.exit(0);
   },
 };
 
-if (role === 'client') {
+if (role === "client") {
   await Bun.connect({
-    hostname: '127.0.0.1',
+    hostname: "127.0.0.1",
     port,
     socket: {
       ...reading,
       open(socket) {
-        socket.write('go');
+        socket.write("go");
         Bun.sleepSync(stallMs);
       },
     },
   });
 } else {
   Bun.listen({
-    hostname: '127.0.0.1',
+    hostname: "127.0.0.1",
     port,
     socket: {
       ...reading,
@@ -43,5 +43,5 @@ if (role === 'client') {
       },
     },
   });
-  await Bun.write(Bun.stdout, 'ready\n');
+  await Bun.write(Bun.stdout, "ready\n");
 }

@@ -1,1 +1,1 @@
-export type LedgerDirection = 'CREDIT' | 'DEBIT';
+export type LedgerDirection = "CREDIT" | "DEBIT";

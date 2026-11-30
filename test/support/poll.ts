@@ -11,22 +11,32 @@ export async function pollUntil<T>(
   for (;;) {
     try {
       const value = await fn();
-      if (value !== false && value !== null && value !== undefined) return value;
+      if (value !== false && value !== null && value !== undefined)
+        return value;
       lastError = undefined;
     } catch (error) {
       lastError = error;
     }
     const left = deadline - Date.now();
     if (left <= 0) {
-      const why = lastError === undefined ? '' : ` (last error: ${lastError instanceof Error ? lastError.message : String(lastError)})`;
-      throw new Error(`timed out after ${opts.timeoutMs} ms waiting for: ${opts.description}${why}`, { cause: lastError });
+      const why =
+        lastError === undefined
+          ? ""
+          : ` (last error: ${lastError instanceof Error ? lastError.message : String(lastError)})`;
+      throw new Error(
+        `timed out after ${opts.timeoutMs} ms waiting for: ${opts.description}${why}`,
+        { cause: lastError },
+      );
     }
     await Bun.sleep(Math.min(opts.intervalMs ?? 50, left));
   }
 }
 
 // Runs fn now and every interval until durationMs has passed; fn throws when the condition breaks, and that error is the result.
-export async function holdsFor(fn: () => Promise<void> | void, opts: { durationMs: number; intervalMs?: number }): Promise<void> {
+export async function holdsFor(
+  fn: () => Promise<void> | void,
+  opts: { durationMs: number; intervalMs?: number },
+): Promise<void> {
   const end = Date.now() + opts.durationMs;
   for (;;) {
     await fn();

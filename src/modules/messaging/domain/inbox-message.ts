@@ -15,11 +15,21 @@ export class InboxMessage {
     readonly processedAt: Date,
   ) {}
 
-  static receive(p: { consumerName: string; messageId: string; payloadHash: string; now: Date }): InboxMessage {
+  static receive(p: {
+    consumerName: string;
+    messageId: string;
+    payloadHash: string;
+    now: Date;
+  }): InboxMessage {
     return new InboxMessage(p.consumerName, p.messageId, p.payloadHash, p.now);
   }
 
   static rehydrate(s: InboxMessageState): InboxMessage {
-    return new InboxMessage(s.consumerName, s.messageId, s.payloadHash, s.processedAt);
+    return new InboxMessage(
+      s.consumerName,
+      s.messageId,
+      s.payloadHash,
+      s.processedAt,
+    );
   }
 }

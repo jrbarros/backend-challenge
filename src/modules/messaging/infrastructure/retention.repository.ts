@@ -1,7 +1,7 @@
 // What ages out: published events (and failed ones), inbox rows, failure counts. Each purge deletes in batches with SKIP LOCKED, in statements of
 // their own, until a batch comes back short, so a purge never holds many rows or waits for one that someone else has. An event that was not
 // published is never selected: it is a confirmed event nobody has been told about, and a trigger of the schema refuses to delete it anyway.
-import type { Database } from '../../../database/database';
+import type { Database } from "../../../database/database";
 
 export interface Purge {
   olderThanMs: number;
@@ -45,10 +45,15 @@ export class RetentionRepository {
     );
   }
 
-  private async drain(o: Purge, sql: string, bind: (ms: number, batch: number) => number[] = (ms, batch) => [ms, batch]): Promise<number> {
+  private async drain(
+    o: Purge,
+    sql: string,
+    bind: (ms: number, batch: number) => number[] = (ms, batch) => [ms, batch],
+  ): Promise<number> {
     let total = 0;
     for (;;) {
-      const deleted = (await this.db.query(sql, bind(o.olderThanMs, o.batch))).length;
+      const deleted = (await this.db.query(sql, bind(o.olderThanMs, o.batch)))
+        .length;
       total += deleted;
       if (deleted < o.batch) return total; // a short batch is the last one
     }

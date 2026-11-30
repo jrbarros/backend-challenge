@@ -1,12 +1,15 @@
 // The integration events (README section 11): an abstract envelope and one concrete class per event, with the type and the version in the
 // class and never in a string at the call site. `data` holds MoneyProps strings, never a Money, so the payload is plain JSON that can be stored
 // and versioned. The events are built inside the financial transaction and written to the outbox with it; nothing here publishes anything.
-import { DomainError } from '../../../shared/domain/errors';
-import type { RejectionCode } from '../../../shared/domain/failure-codes';
-import type { LedgerDirection } from '../../../shared/domain/ledger-direction';
-import type { Money, MoneyProps } from '../../../shared/domain/money';
-import type { LedgerLine } from '../../wallet/domain/ledger-entry';
-import type { WagerKind, WagerTransaction } from '../../wagering/domain/wager-transaction';
+import { DomainError } from "../../../shared/domain/errors";
+import type { RejectionCode } from "../../../shared/domain/failure-codes";
+import type { LedgerDirection } from "../../../shared/domain/ledger-direction";
+import type { Money, MoneyProps } from "../../../shared/domain/money";
+import type { LedgerLine } from "../../wallet/domain/ledger-entry";
+import type {
+  WagerKind,
+  WagerTransaction,
+} from "../../wagering/domain/wager-transaction";
 
 export interface EventContext {
   eventId: string;
@@ -58,7 +61,9 @@ export abstract class IntegrationEvent<T> {
       eventType: this.eventType,
       aggregateId: this.aggregateId,
       correlationId: this.correlationId,
-      ...(this.causationId === undefined ? {} : { causationId: this.causationId }),
+      ...(this.causationId === undefined
+        ? {}
+        : { causationId: this.causationId }),
       occurredAt: this.occurredAt.toISOString(),
       version: this.version,
       data: this.data,
@@ -90,16 +95,21 @@ function baseOf(tx: WagerTransaction): TransactionEventBase {
     gameId: tx.gameId,
     kind: tx.kind,
     money: tx.money.toJSON(),
-    ...(tx.referenceExternalTransactionId === undefined ? {} : { referenceExternalTransactionId: tx.referenceExternalTransactionId }),
+    ...(tx.referenceExternalTransactionId === undefined
+      ? {}
+      : { referenceExternalTransactionId: tx.referenceExternalTransactionId }),
   };
 }
 
 function expectStatus(tx: WagerTransaction, status: string): void {
-  if (tx.status !== status) throw new DomainError(`an event of a ${status} transaction was asked for transaction ${tx.id}, which is ${tx.status}`);
+  if (tx.status !== status)
+    throw new DomainError(
+      `an event of a ${status} transaction was asked for transaction ${tx.id}, which is ${tx.status}`,
+    );
 }
 
 export interface WagerTransactionProcessedData extends TransactionEventBase {
-  status: 'PROCESSED';
+  status: "PROCESSED";
   balance: MoneyProps;
   walletVersion: number;
   referenceTransactionId?: string;
@@ -107,55 +117,84 @@ export interface WagerTransactionProcessedData extends TransactionEventBase {
 
 // Any applied transaction, a LOSS included (then the balance and the version are the unchanged ones of the wallet).
 export class WagerTransactionProcessed extends IntegrationEvent<WagerTransactionProcessedData> {
-  readonly eventType = 'WagerTransactionProcessed';
+  readonly eventType = "WagerTransactionProcessed";
   readonly version = 1;
 
-  static from(tx: WagerTransaction, after: { balance: Money; walletVersion: number }, ctx: EventContext): WagerTransactionProcessed {
-    expectStatus(tx, 'PROCESSED');
+  static from(
+    tx: WagerTransaction,
+    after: { balance: Money; walletVersion: number },
+    ctx: EventContext,
+  ): WagerTransactionProcessed {
+    expectStatus(tx, "PROCESSED");
     return new WagerTransactionProcessed({
       ...ctx,
       aggregateId: tx.walletId,
-      data: { ...baseOf(tx), status: 'PROCESSED', balance: after.balance.toJSON(), walletVersion: after.walletVersion, ...(tx.referenceTransactionId === undefined ? {} : { referenceTransactionId: tx.referenceTransactionId }) },
+      data: {
+        ...baseOf(tx),
+        status: "PROCESSED",
+        balance: after.balance.toJSON(),
+        walletVersion: after.walletVersion,
+        ...(tx.referenceTransactionId === undefined
+          ? {}
+          : { referenceTransactionId: tx.referenceTransactionId }),
+      },
     });
   }
 }
 
 export interface WagerTransactionRejectedData extends TransactionEventBase {
-  status: 'REJECTED';
+  status: "REJECTED";
   failureCode: RejectionCode;
   balance: MoneyProps;
 }
 
 export class WagerTransactionRejected extends IntegrationEvent<WagerTransactionRejectedData> {
-  readonly eventType = 'WagerTransactionRejected';
+  readonly eventType = "WagerTransactionRejected";
   readonly version = 1;
 
-  static from(tx: WagerTransaction, seen: { balance: Money }, ctx: EventContext): WagerTransactionRejected {
-    expectStatus(tx, 'REJECTED');
+  static from(
+    tx: WagerTransaction,
+    seen: { balance: Money },
+    ctx: EventContext,
+  ): WagerTransactionRejected {
+    expectStatus(tx, "REJECTED");
     return new WagerTransactionRejected({
       ...ctx,
       aggregateId: tx.walletId,
-      data: { ...baseOf(tx), status: 'REJECTED', failureCode: tx.failureCode as RejectionCode, balance: seen.balance.toJSON() },
+      data: {
+        ...baseOf(tx),
+        status: "REJECTED",
+        failureCode: tx.failureCode as RejectionCode,
+        balance: seen.balance.toJSON(),
+      },
     });
   }
 }
 
 export interface WagerTransactionPendingReferenceData extends TransactionEventBase {
-  status: 'PENDING_REFERENCE';
+  status: "PENDING_REFERENCE";
   expiresAt: string;
 }
 
 // Written once, when the transaction starts to wait, and never again at each look of the worker.
 export class WagerTransactionPendingReference extends IntegrationEvent<WagerTransactionPendingReferenceData> {
-  readonly eventType = 'WagerTransactionPendingReference';
+  readonly eventType = "WagerTransactionPendingReference";
   readonly version = 1;
 
-  static from(tx: WagerTransaction, wait: { expiresAt: Date }, ctx: EventContext): WagerTransactionPendingReference {
-    expectStatus(tx, 'PENDING_REFERENCE');
+  static from(
+    tx: WagerTransaction,
+    wait: { expiresAt: Date },
+    ctx: EventContext,
+  ): WagerTransactionPendingReference {
+    expectStatus(tx, "PENDING_REFERENCE");
     return new WagerTransactionPendingReference({
       ...ctx,
       aggregateId: tx.walletId,
-      data: { ...baseOf(tx), status: 'PENDING_REFERENCE', expiresAt: wait.expiresAt.toISOString() },
+      data: {
+        ...baseOf(tx),
+        status: "PENDING_REFERENCE",
+        expiresAt: wait.expiresAt.toISOString(),
+      },
     });
   }
 }
@@ -172,10 +211,13 @@ export interface WalletBalanceChangedData {
 
 // Only when the balance moved: it is made from the line of the ledger, so it cannot exist without one.
 export class WalletBalanceChanged extends IntegrationEvent<WalletBalanceChangedData> {
-  readonly eventType = 'WalletBalanceChanged';
+  readonly eventType = "WalletBalanceChanged";
   readonly version = 1;
 
-  static from(p: { walletId: string; transactionId: string; line: LedgerLine }, ctx: EventContext): WalletBalanceChanged {
+  static from(
+    p: { walletId: string; transactionId: string; line: LedgerLine },
+    ctx: EventContext,
+  ): WalletBalanceChanged {
     const { line } = p;
     return new WalletBalanceChanged({
       ...ctx,

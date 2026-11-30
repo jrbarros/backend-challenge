@@ -5,7 +5,10 @@ export class Histogram {
   private sorted = true;
 
   record(ms: number): void {
-    if (!Number.isFinite(ms) || ms < 0) throw new RangeError(`a latency is a finite number of milliseconds, 0 or more (got ${ms})`);
+    if (!Number.isFinite(ms) || ms < 0)
+      throw new RangeError(
+        `a latency is a finite number of milliseconds, 0 or more (got ${ms})`,
+      );
     if (this.n === this.samples.length) {
       const bigger = new Float64Array(this.samples.length * 2);
       bigger.set(this.samples);

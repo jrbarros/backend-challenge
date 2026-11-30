@@ -6,15 +6,15 @@
 
 ## Leitura dos resultados
 
-*Esta seção foi escrita à mão e vale só para esta execução. O resto do documento é gerado por `bun run test:load`.*
+_Esta seção foi escrita à mão e vale só para esta execução. O resto do documento é gerado por `bun run test:load`._
 
 **O que a execução mostra.** PostgreSQL 19.0 e Bun 1.4.5, com o publisher usando conexões próprias (o defeito achado depois da execução anterior). Em 11 fases de carga, um corte da fila e uma pausa do banco, nenhuma das 1512 carteiras divergiu do que o cliente recebeu. 764 requisições ficaram sem desfecho (503 ou conexão cortada); o reenvio com a mesma chave gravou as 764, e nenhuma tinha sido gravada antes. Com três processos numa máquina só e o gerador ao lado, o serviço sustentou cerca de 790 req/s em muitas carteiras (740, 804 e 787 req/s com 8, 32 e 128 usuários, com p99 de 25 ms, 132 ms e 488 ms) e de 255 a 296 req/s numa carteira só, que é atendida uma transação por vez. As rajadas de L-3 (3 092 a 10 619 req/s) são o mesmo pedido repetido: quase tudo é replay, respondido sem trabalho novo, e não é a vazão do serviço. A outbox acompanhou a carga com 8 usuários (lag de 0,8 s), atrasou 19 s e 38 s nas duas fases saturadas e voltou ao dia logo depois: 6,8 s nas duas fases seguintes, 0,2 s na carteira quente a 90%, de 0,0 a 7,3 s nas rajadas, 1,2 s em L-4; estava vazia antes de L-6. Com a fila cortada por 60 s o backlog chegou a 49 982 eventos e voltou ao nível anterior 35 s depois da volta da fila. Com o Postgres pausado por 10 s houve 693 respostas 503, nenhum outro erro, e o serviço ficou pronto 5,7 s depois.
 
 **O que os números têm de ruim, e fica dito.**
 
-- *A outbox ainda atrasa enquanto as instâncias estão saturadas*, 19 s e 38 s. Medido à parte: o ciclo de um publisher agora é quase todo chamada à fila, de 50 a 72 ms por chamada sob carga contra 25 ms sem carga; os três publicam de 1 200 a 1 450 eventos por segundo enquanto as requisições escrevem cerca de 1 550. Nada se perde nem sai de ordem: os eventos esperam no banco.
-- *As fases de laço aberto mostram a fila que o laço fechado esconde.* A 60% (482 req/s) o p99 foi de 1 047 ms, com p50 de 21 ms: a fase começa drenando o atraso da anterior. A 80% (643 req/s) o p50 foi de 612 ms e o p99 de 1 780 ms: a taxa que o laço fechado chama de 80% da saturação já é mais do que o sistema atende sem fila quando os eventos são publicados na hora.
-- *O que mais custa nesta máquina não é o serviço nem o banco.* Medido durante a saturação: a máquina virtual do Docker Desktop gasta 5,2 núcleos e o processo de rede do Docker 1,3, enquanto o Postgres usa de 0,2 a 0,3 de um núcleo, o emulador da fila de 0,3 a 1,1 e cada instância do serviço de 0,5 a 0,7, com o event loop sem atraso. O serviço roda no macOS e o banco e a fila dentro da máquina virtual: cada instrução SQL e cada chamada à fila atravessa a rede entre os dois, e é esse caminho que limita. Os números absolutos valem para este arranjo; num Linux, sem máquina virtual, seriam outros.
+- _A outbox ainda atrasa enquanto as instâncias estão saturadas_, 19 s e 38 s. Medido à parte: o ciclo de um publisher agora é quase todo chamada à fila, de 50 a 72 ms por chamada sob carga contra 25 ms sem carga; os três publicam de 1 200 a 1 450 eventos por segundo enquanto as requisições escrevem cerca de 1 550. Nada se perde nem sai de ordem: os eventos esperam no banco.
+- _As fases de laço aberto mostram a fila que o laço fechado esconde._ A 60% (482 req/s) o p99 foi de 1 047 ms, com p50 de 21 ms: a fase começa drenando o atraso da anterior. A 80% (643 req/s) o p50 foi de 612 ms e o p99 de 1 780 ms: a taxa que o laço fechado chama de 80% da saturação já é mais do que o sistema atende sem fila quando os eventos são publicados na hora.
+- _O que mais custa nesta máquina não é o serviço nem o banco._ Medido durante a saturação: a máquina virtual do Docker Desktop gasta 5,2 núcleos e o processo de rede do Docker 1,3, enquanto o Postgres usa de 0,2 a 0,3 de um núcleo, o emulador da fila de 0,3 a 1,1 e cada instância do serviço de 0,5 a 0,7, com o event loop sem atraso. O serviço roda no macOS e o banco e a fila dentro da máquina virtual: cada instrução SQL e cada chamada à fila atravessa a rede entre os dois, e é esse caminho que limita. Os números absolutos valem para este arranjo; num Linux, sem máquina virtual, seriam outros.
 
 **Comparação com a execução anterior** (a oitava, com o mesmo PostgreSQL e o mesmo Bun, antes da correção, commit `45ba7cd`). O pico de lag caiu de 153 s para 42 s, e depois da saturação a outbox volta ao dia em vez de continuar atrasando: 6,8 s contra 93 s na fase aberta a 80%, 0,2 s contra 33 s na carteira quente a 90%, 7 s no máximo contra 153 s nas rajadas. A vazão na saturação ficou um pouco menor (787 a 804 contra 845 req/s), porque os eventos agora são publicados durante a fase e não depois dela. A recuperação do corte da fila levou 35 s contra 38 s. Parte das diferenças de vazão é só variação: a mesma carga dá números diferentes de uma execução para outra nesta máquina.
 
@@ -30,28 +30,28 @@
 
 ## Ambiente
 
-| Item | Valor |
-|---|---|
-| CPU | Apple M3 Pro, 11 núcleos |
-| Memória | 18 GB |
-| Sistema operacional | Darwin 27.2.0 arm64 |
-| Bun | 1.4.5 |
-| Docker | Docker version 29.1.3, build f52814d |
-| PostgreSQL | PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit |
-| fsync | off |
-| synchronous_commit | on |
-| shared_buffers | 128MB |
-| max_connections | 300 |
-| Instâncias do app | 3 |
-| Commit | 484783455c4397082d0644f8c32ba334b06f632b |
-| perfil | full |
-| alvo | app |
+| Item                | Valor                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| CPU                 | Apple M3 Pro, 11 núcleos                                                                                                 |
+| Memória             | 18 GB                                                                                                                    |
+| Sistema operacional | Darwin 27.2.0 arm64                                                                                                      |
+| Bun                 | 1.4.5                                                                                                                    |
+| Docker              | Docker version 29.1.3, build f52814d                                                                                     |
+| PostgreSQL          | PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit |
+| fsync               | off                                                                                                                      |
+| synchronous_commit  | on                                                                                                                       |
+| shared_buffers      | 128MB                                                                                                                    |
+| max_connections     | 300                                                                                                                      |
+| Instâncias do app   | 3                                                                                                                        |
+| Commit              | 484783455c4397082d0644f8c32ba334b06f632b                                                                                 |
+| perfil              | full                                                                                                                     |
+| alvo                | app                                                                                                                      |
 
 ## Metodologia
 
 O gerador é um script em Bun que usa `fetch` com conexões persistentes. Cada fase tem um cenário, um modo de carga, aquecimento, regime e esfriamento. Só o regime entra nos números, mas toda requisição entra no registro do cliente que a reconciliação usa no fim.
 
-- **Laço aberto:** a taxa de chegada é constante e a latência é medida a partir do instante *planejado* do envio, não do instante em que a requisição saiu. Se o sistema trava, a fila aparece nos percentis em vez de ficar escondida (omissão coordenada).
+- **Laço aberto:** a taxa de chegada é constante e a latência é medida a partir do instante _planejado_ do envio, não do instante em que a requisição saiu. Se o sistema trava, a fila aparece nos percentis em vez de ficar escondida (omissão coordenada).
 - **Laço fechado:** N usuários concorrentes; cada um envia a próxima requisição quando a anterior termina. Mede o que o sistema sustenta com essa concorrência, mas esconde a fila de espera. Cada fase diz qual laço usou.
 - **Desfechos:** `ok` (2xx), `negócio` (422, resultado válido e não erro), `conflito` (409, só onde esperado), `503` (contrapressão, contada à parte) e `erro` (qualquer outro 5xx, tempo esgotado ou conexão recusada). A taxa de erro conta só `erro`. Os percentis são calculados sobre `ok`, `negócio` e `conflito`: a latência de um 503 ou de um tempo esgotado não é a latência do serviço.
 - **Desfechos desconhecidos:** um 503 ou uma conexão que cai não dizem se a transação foi gravada: o commit pode ter acontecido e a resposta se perdido. Antes da conferência, cada requisição nessa situação é reenviada com a mesma chave de idempotência, como faria um provedor, até ter uma resposta definitiva, e é essa resposta que entra no registro do cliente. A seção de reconciliação diz quantas foram e o que o reenvio encontrou.
@@ -63,223 +63,223 @@ Alvo: a aplicação em http://127.0.0.1:60925, http://127.0.0.1:60926, http://12
 
 ### L-1 muitas wallets, fechado 8
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 8 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 44413 |
-| Vazão (ok) | 740.2 req/s |
-| p50 | 9.9 ms |
-| p95 | 17.2 ms |
-| p99 | 25.4 ms |
-| p99.9 | 45.3 ms |
-| máximo | 88.9 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 0.8 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 8 usuários                            |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 44413                                          |
+| Vazão (ok)              | 740.2 req/s                                    |
+| p50                     | 9.9 ms                                         |
+| p95                     | 17.2 ms                                        |
+| p99                     | 25.4 ms                                        |
+| p99.9                   | 45.3 ms                                        |
+| máximo                  | 88.9 ms                                        |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 0.8 s                                          |
 
 ### L-1 muitas wallets, fechado 32
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 32 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 48239 |
-| Vazão (ok) | 804.0 req/s |
-| p50 | 35.2 ms |
-| p95 | 68.2 ms |
-| p99 | 132.1 ms |
-| p99.9 | 253.1 ms |
-| máximo | 311.6 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 19.1 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 32 usuários                           |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 48239                                          |
+| Vazão (ok)              | 804.0 req/s                                    |
+| p50                     | 35.2 ms                                        |
+| p95                     | 68.2 ms                                        |
+| p99                     | 132.1 ms                                       |
+| p99.9                   | 253.1 ms                                       |
+| máximo                  | 311.6 ms                                       |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 19.1 s                                         |
 
 ### L-1 muitas wallets, fechado 128
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 128 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 47223 |
-| Vazão (ok) | 787.0 req/s |
-| p50 | 152.6 ms |
-| p95 | 335.5 ms |
-| p99 | 487.6 ms |
-| p99.9 | 1181.2 ms |
-| máximo | 1720.7 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 37.9 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 128 usuários                          |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 47223                                          |
+| Vazão (ok)              | 787.0 req/s                                    |
+| p50                     | 152.6 ms                                       |
+| p95                     | 335.5 ms                                       |
+| p99                     | 487.6 ms                                       |
+| p99.9                   | 1181.2 ms                                      |
+| máximo                  | 1720.7 ms                                      |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 37.9 s                                         |
 
 ### L-1 muitas wallets, aberto a 60% da saturação
 
-| Métrica | Valor |
-|---|---|
-| Laço | aberto, 482 req/s |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 28920 |
-| Vazão (ok) | 482.0 req/s |
-| p50 | 21.3 ms |
-| p95 | 738.5 ms |
-| p99 | 1046.5 ms |
-| p99.9 | 1366.0 ms |
-| máximo | 1624.1 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 41.7 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | aberto, 482 req/s                              |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 28920                                          |
+| Vazão (ok)              | 482.0 req/s                                    |
+| p50                     | 21.3 ms                                        |
+| p95                     | 738.5 ms                                       |
+| p99                     | 1046.5 ms                                      |
+| p99.9                   | 1366.0 ms                                      |
+| máximo                  | 1624.1 ms                                      |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 41.7 s                                         |
 
 ### L-1 muitas wallets, aberto a 80% da saturação
 
-| Métrica | Valor |
-|---|---|
-| Laço | aberto, 643 req/s |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 38580 |
-| Vazão (ok) | 643.0 req/s |
-| p50 | 612.0 ms |
-| p95 | 1624.4 ms |
-| p99 | 1780.4 ms |
-| p99.9 | 1997.3 ms |
-| máximo | 2367.3 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 6.8 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | aberto, 643 req/s                              |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 38580                                          |
+| Vazão (ok)              | 643.0 req/s                                    |
+| p50                     | 612.0 ms                                       |
+| p95                     | 1624.4 ms                                      |
+| p99                     | 1780.4 ms                                      |
+| p99.9                   | 1997.3 ms                                      |
+| máximo                  | 2367.3 ms                                      |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 6.8 s                                          |
 
 ### L-2 wallet quente
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 24 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 15276 |
-| Vazão (ok) | 254.6 req/s |
-| p50 | 91.3 ms |
-| p95 | 130.8 ms |
-| p99 | 158.3 ms |
-| p99.9 | 200.5 ms |
-| máximo | 235.6 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 6.8 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 24 usuários                           |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 15276                                          |
+| Vazão (ok)              | 254.6 req/s                                    |
+| p50                     | 91.3 ms                                        |
+| p95                     | 130.8 ms                                       |
+| p99                     | 158.3 ms                                       |
+| p99.9                   | 200.5 ms                                       |
+| máximo                  | 235.6 ms                                       |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 6.8 s                                          |
 
 ### L-2 wallet quente (90%)
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 24 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 17742 |
-| Vazão (ok) | 295.7 req/s |
-| p50 | 73.0 ms |
-| p95 | 182.6 ms |
-| p99 | 222.1 ms |
-| p99.9 | 262.7 ms |
-| máximo | 302.9 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 0.2 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 24 usuários                           |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 17742                                          |
+| Vazão (ok)              | 295.7 req/s                                    |
+| p50                     | 73.0 ms                                        |
+| p95                     | 182.6 ms                                       |
+| p99                     | 222.1 ms                                       |
+| p99.9                   | 262.7 ms                                       |
+| máximo                  | 302.9 ms                                       |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 0.2 s                                          |
 
 ### L-3 rajada de 50 em várias chaves
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 24 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 185491 |
-| Vazão (ok) | 3091.5 req/s |
-| p50 | 1.3 ms |
-| p95 | 32.4 ms |
-| p99 | 46.9 ms |
-| p99.9 | 71.7 ms |
-| máximo | 194.9 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 0.2 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 24 usuários                           |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 185491                                         |
+| Vazão (ok)              | 3091.5 req/s                                   |
+| p50                     | 1.3 ms                                         |
+| p95                     | 32.4 ms                                        |
+| p99                     | 46.9 ms                                        |
+| p99.9                   | 71.7 ms                                        |
+| máximo                  | 194.9 ms                                       |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 0.2 s                                          |
 
 ### L-3 rajada de 200 em várias chaves
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 24 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 343427 |
-| Vazão (ok) | 5723.8 req/s |
-| p50 | 1.3 ms |
-| p95 | 29.2 ms |
-| p99 | 48.7 ms |
-| p99.9 | 77.3 ms |
-| máximo | 163.3 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 7.3 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 24 usuários                           |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 343427                                         |
+| Vazão (ok)              | 5723.8 req/s                                   |
+| p50                     | 1.3 ms                                         |
+| p95                     | 29.2 ms                                        |
+| p99                     | 48.7 ms                                        |
+| p99.9                   | 77.3 ms                                        |
+| máximo                  | 163.3 ms                                       |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 7.3 s                                          |
 
 ### L-3 rajada de 200 numa chave quente
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 24 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 637109 |
-| Vazão (ok) | 10618.5 req/s |
-| p50 | 2.0 ms |
-| p95 | 4.2 ms |
-| p99 | 6.2 ms |
-| p99.9 | 12.0 ms |
-| máximo | 64.1 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 0.0 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 24 usuários                           |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 637109                                         |
+| Vazão (ok)              | 10618.5 req/s                                  |
+| p50                     | 2.0 ms                                         |
+| p95                     | 4.2 ms                                         |
+| p99                     | 6.2 ms                                         |
+| p99.9                   | 12.0 ms                                        |
+| máximo                  | 64.1 ms                                        |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 0.0 s                                          |
 
 ### L-4 mix com replays e conflitos
 
-| Métrica | Valor |
-|---|---|
-| Laço | fechado, 24 usuários |
-| Duração | aquecimento 10 s, regime 60 s, esfriamento 5 s |
-| Requisições no regime | 49128 |
-| Vazão (ok) | 777.8 req/s |
-| p50 | 27.4 ms |
-| p95 | 60.6 ms |
-| p99 | 88.7 ms |
-| p99.9 | 154.3 ms |
-| máximo | 310.8 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 2460 |
-| Conflitos de lock | 0 |
-| Lag máximo da outbox | 1.2 s |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | fechado, 24 usuários                           |
+| Duração                 | aquecimento 10 s, regime 60 s, esfriamento 5 s |
+| Requisições no regime   | 49128                                          |
+| Vazão (ok)              | 777.8 req/s                                    |
+| p50                     | 27.4 ms                                        |
+| p95                     | 60.6 ms                                        |
+| p99                     | 88.7 ms                                        |
+| p99.9                   | 154.3 ms                                       |
+| máximo                  | 310.8 ms                                       |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 2460                                           |
+| Conflitos de lock       | 0                                              |
+| Lag máximo da outbox    | 1.2 s                                          |
 
 ## Reconciliação
 
@@ -296,52 +296,52 @@ Resultado: **ok**. 1512 carteiras conferidas contra o registro do cliente, sem d
 ### L-6 outbox
 
 | Publishers | Lag máximo | Tempo para drenar | Eventos por segundo |
-|---|---|---|---|
-| 3 | 41.7 s | já estava vazia | n/a |
+| ---------- | ---------- | ----------------- | ------------------- |
+| 3          | 41.7 s     | já estava vazia   | n/a                 |
 
 ### L-7 queda do SQS
 
 Corte de 60 s com HTTP aberto sob carga. Backlog máximo da outbox: 49982. Recuperação, contada da volta do SQS até o backlog voltar ao nível de antes do corte: 35.1 s.
 
-| Métrica | Valor |
-|---|---|
-| Laço | aberto, 401 req/s |
-| Duração | aquecimento 10 s, regime 75 s, esfriamento 5 s |
-| Requisições no regime | 30075 |
-| Vazão (ok) | 401.0 req/s |
-| p50 | 11.5 ms |
-| p95 | 120.3 ms |
-| p99 | 390.3 ms |
-| p99.9 | 633.4 ms |
-| máximo | 843.5 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 0 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | n/a |
-| Lag máximo da outbox | n/a |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | aberto, 401 req/s                              |
+| Duração                 | aquecimento 10 s, regime 75 s, esfriamento 5 s |
+| Requisições no regime   | 30075                                          |
+| Vazão (ok)              | 401.0 req/s                                    |
+| p50                     | 11.5 ms                                        |
+| p95                     | 120.3 ms                                       |
+| p99                     | 390.3 ms                                       |
+| p99.9                   | 633.4 ms                                       |
+| máximo                  | 843.5 ms                                       |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 0                                              |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | n/a                                            |
+| Lag máximo da outbox    | n/a                                            |
 
 ### L-8 PG pausado
 
 Pausa de 10 s do Postgres com HTTP sob carga. 503 (contrapressão): 693. Outros erros: 0. Recuperação, contada da volta do Postgres até /health/ready responder 200: 5.7 s.
 
-| Métrica | Valor |
-|---|---|
-| Laço | aberto, 401 req/s |
-| Duração | aquecimento 10 s, regime 40 s, esfriamento 5 s |
-| Requisições no regime | 16040 |
-| Vazão (ok) | 383.7 req/s |
-| p50 | 22.0 ms |
-| p95 | 7904.7 ms |
-| p99 | 8324.7 ms |
-| p99.9 | 8581.4 ms |
-| máximo | 8930.1 ms |
-| Taxa de erro | 0.00% |
-| 503 (contrapressão) | 693 |
-| 422 (negócio) | 0 |
-| 409 (conflito esperado) | 0 |
-| Conflitos de lock | n/a |
-| Lag máximo da outbox | n/a |
+| Métrica                 | Valor                                          |
+| ----------------------- | ---------------------------------------------- |
+| Laço                    | aberto, 401 req/s                              |
+| Duração                 | aquecimento 10 s, regime 40 s, esfriamento 5 s |
+| Requisições no regime   | 16040                                          |
+| Vazão (ok)              | 383.7 req/s                                    |
+| p50                     | 22.0 ms                                        |
+| p95                     | 7904.7 ms                                      |
+| p99                     | 8324.7 ms                                      |
+| p99.9                   | 8581.4 ms                                      |
+| máximo                  | 8930.1 ms                                      |
+| Taxa de erro            | 0.00%                                          |
+| 503 (contrapressão)     | 693                                            |
+| 422 (negócio)           | 0                                              |
+| 409 (conflito esperado) | 0                                              |
+| Conflitos de lock       | n/a                                            |
+| Lag máximo da outbox    | n/a                                            |
 
 ## O que não se pode concluir
 
