@@ -1,0 +1,119 @@
+{
+  "name": "sonda-a",
+  "urls": [
+    "http://localhost:8080",
+    "http://localhost:8081",
+    "http://localhost:8082"
+  ],
+  "started": "2026-11-30T09:07:03.036777391-03:00",
+  "finished": "2026-11-30T09:08:15.422028385-03:00",
+  "host": "repair",
+  "cpus": 32,
+  "platform": "linux/amd64",
+  "ready": [
+    503,
+    503,
+    200
+  ],
+  "phases": [
+    {
+      "name": "muitas carteiras, fechado 32",
+      "scenario": "many-wallets-200",
+      "mode": "closed",
+      "workers": 32,
+      "steadySeconds": 20,
+      "requests": 38509,
+      "answers": {
+        "applied": 38509
+      },
+      "http": {
+        "201": 38509
+      },
+      "answeredPerSec": 1925.45,
+      "appliedPerSec": 1925.45,
+      "p50Ms": 15.011,
+      "p95Ms": 29.991,
+      "p99Ms": 39.736,
+      "maxMs": 80.041,
+      "settle": {
+        "asked": 0,
+        "alreadyApplied": 0,
+        "appliedNow": 0,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    },
+    {
+      "name": "carteira quente, fechado 16",
+      "scenario": "hot-wallet",
+      "mode": "closed",
+      "workers": 16,
+      "steadySeconds": 20,
+      "requests": 3961,
+      "answers": {
+        "applied": 3961
+      },
+      "http": {
+        "201": 3961
+      },
+      "answeredPerSec": 198.05,
+      "appliedPerSec": 198.05,
+      "p50Ms": 73.583,
+      "p95Ms": 156.088,
+      "p99Ms": 225.821,
+      "maxMs": 352.996,
+      "settle": {
+        "asked": 0,
+        "alreadyApplied": 0,
+        "appliedNow": 0,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    },
+    {
+      "name": "rajada de 50 duplicatas, fechado 16",
+      "scenario": "duplicate-burst-50",
+      "mode": "closed",
+      "workers": 16,
+      "steadySeconds": 20,
+      "requests": 48502,
+      "answers": {
+        "applied": 48502
+      },
+      "http": {
+        "200": 47532,
+        "201": 970
+      },
+      "answeredPerSec": 2425.1,
+      "appliedPerSec": 2425.1,
+      "p50Ms": 0.531,
+      "p95Ms": 45.452,
+      "p99Ms": 88.92,
+      "maxMs": 214.363,
+      "settle": {
+        "asked": 0,
+        "alreadyApplied": 0,
+        "appliedNow": 0,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    }
+  ],
+  "reconciliation": {
+    "wallets": 221,
+    "diverged": null,
+    "inconsistent": null,
+    "errors": null,
+    "unresolved": 0,
+    "ok": true
+  },
+  "operations": {
+    "applied": 49541
+  }
+}

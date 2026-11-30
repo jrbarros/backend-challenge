@@ -99,3 +99,12 @@ A mediana de throughput da rodada de 30 s variou +8.8% em relação à base. Na 
 Validação da alteração: a primeira rodada teve 136 testes aprovados; a rodada seguinte, com as quatro novas regressões de escritas suprimidas e os cenários de concorrência, teve 35 aprovados. Há testes repetidos entre as rodadas. Typecheck aprovado. Nenhuma migração de schema foi necessária.
 
 Depois dessa alteração, a suíte completa (`bun run test:all`) e o `bun scripts/compose-smoke.ts` foram executados: 1.239 testes aprovados, nenhum pulado, nenhuma falha, e o smoke aprovado. O perfil full de carga continua sem ter sido executado.
+
+## Medição em servidor — 30/11/2026
+
+O código com as duas mudanças (commit `1f32f05`) foi medido num servidor de 32 núcleos, com commit durável num SSD SATA, por uma bancada que só usa o contrato do enunciado. O relatório é `docs/SERVER-BENCH.md`.
+
+Com três réplicas, um laço fechado de 32 usuários ficou em 1.801 requisições por segundo na mediana de sete execuções (de 1.053 a 1.925), e uma carteira quente em 145 por segundo. Em laço aberto nada é recusado até 900 por segundo; de 1.100 em diante a admissão recusa de 6% a 70%, conforme o momento. Em oito execuções nenhuma carteira divergiu, e as 77.325 requisições que receberam 503 foram aplicadas uma vez no reenvio.
+
+Isso não é uma comparação de antes e depois: o código anterior às mudanças não foi medido nesse servidor. O que a medição mostra é o limite daquela máquina, que é o disco (de 92% a 101% ocupado no pico), e que a admissão recusa em vez de enfileirar quando ele não dá conta.
+

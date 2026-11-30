@@ -58,7 +58,7 @@ test("the decision table of the architecture names code and a test for every dec
       (line) =>
         line.startsWith("| ") &&
         !line.startsWith("| Decision") &&
-        !line.startsWith("|---"),
+        !/^\|[\s:|-]+$/.test(line), // the row under the heading, however a formatter pads it
     );
   expect(rows.length).toBeGreaterThanOrEqual(20);
   for (const row of rows) {

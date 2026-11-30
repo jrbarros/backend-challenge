@@ -1,0 +1,299 @@
+{
+  "name": "nosso-projeto",
+  "urls": [
+    "http://localhost:8080",
+    "http://localhost:8081",
+    "http://localhost:8082"
+  ],
+  "started": "2026-11-30T08:48:45.010709512-03:00",
+  "finished": "2026-11-30T08:52:19.155402527-03:00",
+  "host": "repair",
+  "cpus": 32,
+  "platform": "linux/amd64",
+  "ready": [
+    200,
+    200,
+    200
+  ],
+  "conformance": [
+    {
+      "id": "1",
+      "name": "a mesma aposta enviada 50 vezes em paralelo é um débito só",
+      "pass": true,
+      "detail": "50 respostas PROCESSED de uma transação só (1 primeira, 49 replays), saldo 90.00, um lançamento a mais no ledger"
+    },
+    {
+      "id": "2",
+      "name": "duas apostas de 80.00 sobre 100.00 ao mesmo tempo: uma PROCESSED, uma REJECTED, saldo 20.00, um débito",
+      "pass": true,
+      "detail": "uma PROCESSED, uma REJECTED, saldo 20.00, um lançamento a mais no ledger; reenviar as duas não mudou nada"
+    },
+    {
+      "id": "3",
+      "name": "20 carteiras com 10 apostas cada, todas ao mesmo tempo, terminam com saldo exato",
+      "pass": true,
+      "detail": "200 apostas PROCESSED, todas as carteiras com 70.00 e batendo com o ledger"
+    },
+    {
+      "id": "4",
+      "name": "três instâncias ou mais ao mesmo tempo",
+      "pass": true,
+      "detail": "os cenários 1 a 3 espalharam as requisições por 3 instâncias"
+    },
+    {
+      "id": "7a",
+      "name": "REFUND entregue antes da referência espera, e é aplicado quando a referência chega",
+      "pass": true,
+      "detail": "primeiro PENDING_REFERENCE, PROCESSED 500ms depois de a aposta chegar, saldo de volta em 100.00"
+    },
+    {
+      "id": "7b",
+      "name": "ROLLBACK entregue antes da referência espera, e é aplicado quando a referência chega",
+      "pass": true,
+      "detail": "primeiro PENDING_REFERENCE, PROCESSED 300ms depois de a aposta chegar, saldo de volta em 100.00"
+    }
+  ],
+  "phases": [
+    {
+      "name": "muitas carteiras, fechado 8",
+      "scenario": "many-wallets-200",
+      "mode": "closed",
+      "workers": 8,
+      "steadySeconds": 20,
+      "requests": 17859,
+      "answers": {
+        "applied": 17859
+      },
+      "http": {
+        "201": 17859
+      },
+      "answeredPerSec": 892.95,
+      "appliedPerSec": 892.95,
+      "p50Ms": 6.566,
+      "p95Ms": 19.795,
+      "p99Ms": 22.987,
+      "maxMs": 63.634,
+      "settle": {
+        "asked": 0,
+        "alreadyApplied": 0,
+        "appliedNow": 0,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    },
+    {
+      "name": "muitas carteiras, fechado 32",
+      "scenario": "many-wallets-200",
+      "mode": "closed",
+      "workers": 32,
+      "steadySeconds": 20,
+      "requests": 36378,
+      "answers": {
+        "applied": 36378
+      },
+      "http": {
+        "201": 36378
+      },
+      "answeredPerSec": 1818.9,
+      "appliedPerSec": 1818.9,
+      "p50Ms": 15.178,
+      "p95Ms": 33.336,
+      "p99Ms": 65.606,
+      "maxMs": 122.815,
+      "settle": {
+        "asked": 0,
+        "alreadyApplied": 0,
+        "appliedNow": 0,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    },
+    {
+      "name": "muitas carteiras, fechado 128",
+      "scenario": "many-wallets-200",
+      "mode": "closed",
+      "workers": 128,
+      "steadySeconds": 20,
+      "requests": 33448,
+      "answers": {
+        "applied": 32902,
+        "unknown": 546
+      },
+      "http": {
+        "201": 32902,
+        "503": 546
+      },
+      "answeredPerSec": 1645.1,
+      "appliedPerSec": 1645.1,
+      "p50Ms": 72.798,
+      "p95Ms": 141.568,
+      "p99Ms": 179.445,
+      "maxMs": 384.601,
+      "errors": [
+        "503 503 Service Unavailable"
+      ],
+      "settle": {
+        "asked": 546,
+        "alreadyApplied": 0,
+        "appliedNow": 546,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    },
+    {
+      "name": "muitas carteiras, aberto 1091/s",
+      "scenario": "many-wallets-200",
+      "mode": "open",
+      "rate": 1091,
+      "steadySeconds": 20,
+      "requests": 21819,
+      "answers": {
+        "applied": 16497,
+        "unknown": 5322
+      },
+      "http": {
+        "201": 16497,
+        "503": 5322
+      },
+      "answeredPerSec": 824.85,
+      "appliedPerSec": 824.85,
+      "p50Ms": 22.823,
+      "p95Ms": 218.843,
+      "p99Ms": 417.483,
+      "maxMs": 1343.796,
+      "errors": [
+        "503 503 Service Unavailable"
+      ],
+      "settle": {
+        "asked": 5323,
+        "alreadyApplied": 0,
+        "appliedNow": 5323,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    },
+    {
+      "name": "muitas carteiras, aberto 1455/s",
+      "scenario": "many-wallets-200",
+      "mode": "open",
+      "rate": 1455,
+      "steadySeconds": 20,
+      "requests": 29099,
+      "answers": {
+        "applied": 22663,
+        "unknown": 6436
+      },
+      "http": {
+        "201": 22663,
+        "503": 6436
+      },
+      "answeredPerSec": 1133.15,
+      "appliedPerSec": 1133.15,
+      "p50Ms": 146.397,
+      "p95Ms": 231.139,
+      "p99Ms": 349.502,
+      "maxMs": 902.514,
+      "errors": [
+        "503 503 Service Unavailable"
+      ],
+      "settle": {
+        "asked": 6437,
+        "alreadyApplied": 0,
+        "appliedNow": 6437,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    },
+    {
+      "name": "carteira quente, fechado 16",
+      "scenario": "hot-wallet",
+      "mode": "closed",
+      "workers": 16,
+      "steadySeconds": 20,
+      "requests": 1769,
+      "answers": {
+        "applied": 1769
+      },
+      "http": {
+        "201": 1769
+      },
+      "answeredPerSec": 88.45,
+      "appliedPerSec": 88.45,
+      "p50Ms": 155.699,
+      "p95Ms": 299.799,
+      "p99Ms": 895.048,
+      "maxMs": 1599.509,
+      "settle": {
+        "asked": 0,
+        "alreadyApplied": 0,
+        "appliedNow": 0,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    },
+    {
+      "name": "rajada de 50 duplicatas, fechado 16",
+      "scenario": "duplicate-burst-50",
+      "mode": "closed",
+      "workers": 16,
+      "steadySeconds": 20,
+      "requests": 43570,
+      "answers": {
+        "applied": 43570
+      },
+      "http": {
+        "200": 42699,
+        "201": 871
+      },
+      "answeredPerSec": 2178.5,
+      "appliedPerSec": 2178.5,
+      "p50Ms": 0.475,
+      "p95Ms": 50.256,
+      "p99Ms": 98.622,
+      "maxMs": 939.393,
+      "settle": {
+        "asked": 0,
+        "alreadyApplied": 0,
+        "appliedNow": 0,
+        "rejected": 0,
+        "notStored": 0,
+        "stillPending": 0,
+        "unresolved": 0
+      }
+    }
+  ],
+  "queue": {
+    "messages": 2000,
+    "wallets": 20,
+    "sendSeconds": 1.176035331,
+    "drainSeconds": 6.850841644,
+    "perSecond": 291.9349335350073,
+    "applied": 2000,
+    "noOutcome": 0,
+    "deadLetters": 0,
+    "timedOut": false
+  },
+  "reconciliation": {
+    "wallets": 1041,
+    "diverged": null,
+    "inconsistent": null,
+    "errors": null,
+    "unresolved": 0,
+    "ok": true
+  },
+  "operations": {
+    "applied": 164788
+  }
+}

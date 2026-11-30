@@ -8,24 +8,31 @@ Stack: Bun 1.4, TypeScript (modo estrito), NestJS, PostgreSQL 19, MikroORM 6, SQ
 
 ## O que foi medido
 
-O teste de carga faz parte do repositório: `bun run test:load` contra três processos desta máquina, e `bun run test:load:containers` com tudo em contêineres. O relatório em `docs/LOAD-TEST.md` é do primeiro: onze fases de carga, a fila cortada e o banco pausado enquanto chegam requisições, e no fim o banco comparado com o que cada cliente recebeu como resposta.
+Duas medições, em duas máquinas. Os números são diferentes porque o que limita cada máquina é diferente.
 
-| O quê                          | Resultado                                                                                                                                                                                                       |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Correção sob carga             | 1.512 carteiras comparadas com as respostas que seus clientes receberam: nenhuma divergiu. 764 requisições terminaram em 503 ou em conexão cortada; reenviadas com a mesma chave, cada uma foi aplicada uma vez |
-| Muitas carteiras, laço fechado | 740, 804 e 787 requisições por segundo com 8, 32 e 128 usuários; p99 de 25, 132 e 488 ms                                                                                                                        |
-| Muitas carteiras, laço aberto  | a 482 requisições por segundo, p50 de 21 ms e p99 de 1.047 ms; a 643, p50 de 612 ms e p99 de 1.780 ms, o que já é mais do que o serviço atende sem fila                                                         |
-| Uma carteira quente            | 255 requisições por segundo, p99 de 158 ms                                                                                                                                                                      |
-| Comandos pela fila             | 3.000 mensagens aplicadas em 21,7 s                                                                                                                                                                             |
+**Num servidor** de 32 núcleos, com commit durável num disco de verdade, no commit `1f32f05`, três réplicas (`docs/SERVER-BENCH.md`):
 
-São números de um notebook, no commit `4847834`: três instâncias, o gerador na mesma máquina, fila emulada e `fsync` desligado. O enunciado não define meta para eles. O relatório diz como cada um foi medido e o que nenhum deles mostra.
+| O quê | Resultado |
+|---|---|
+| Cenários obrigatórios de concorrência 1 a 4 e 7 | todos passaram |
+| Correção sob carga | em oito execuções, 5.788 carteiras conferidas pela API contra as respostas que os clientes receberam: nenhuma divergiu. 77.325 requisições receberam 503; reenviadas com a mesma chave, cada uma foi aplicada uma vez |
+| Muitas carteiras, laço fechado, 32 usuários | mediana de 1.801 requisições por segundo em sete execuções (de 1.053 a 1.925); p99 de 40 a 67 ms em seis delas |
+| Muitas carteiras, laço aberto | nenhuma recusa até 900 requisições por segundo (p99 de 52 ms); de 1.100 em diante, de 6% a 70% de 503, conforme o momento |
+| Uma carteira quente | mediana de 145 requisições por segundo em sete execuções (de 81 a 198) |
+| Comandos pela fila | 2.000 mensagens com desfecho em 6,9 s |
 
-Duas mudanças vieram depois desse relatório, as duas para que uma transação financeira vá menos vezes ao banco:
+Nesse servidor o limite é o disco: no pico ele fica de 92% a 101% ocupado, a 2,3 ms por escrita. A medição foi feita por uma bancada que só usa o contrato do enunciado (os endpoints e a mensagem da fila); o relatório diz o método, o que os números têm de ruim e o que não se pode concluir deles.
+
+**Num notebook**, no commit `4847834`, pelo teste de carga do repositório (`bun run test:load`, relatório em `docs/LOAD-TEST.md`): onze fases de carga, com a fila cortada e o banco pausado enquanto chegam requisições. As 1.512 carteiras bateram com o que os clientes receberam, e as 764 requisições que terminaram em 503 ou em conexão cortada foram aplicadas uma vez no reenvio. Ali a vazão ficou entre 740 e 804 requisições por segundo, porque naquela máquina o que acaba é CPU, com o gerador, o banco e a fila disputando os mesmos núcleos; e o `fsync` estava desligado.
+
+O enunciado não define meta para esses números.
+
+Duas mudanças foram feitas depois do relatório do notebook, e já estavam no código medido no servidor. As duas servem para que uma transação financeira vá menos vezes ao banco:
 
 - **Os eventos de uma operação são gravados juntos.** Os dois eventos vão num único `INSERT`, e o publisher marca várias chamadas entregues com uma só instrução (`docs/adr/0012-batched-writes-and-database-admission.md`).
 - **As escritas finais de uma transação aplicada são uma instrução só.** O estado final da transação, o lançamento no ledger, a carteira, os dois eventos e o aviso a quem esperava por ela vão ao banco numa chamada: uma aposta nova faz sete chamadas ao driver, onde fazia onze. Cada escrita continua tendo conferido, antes do commit, o número de linhas que precisa afetar (`docs/adr/0013-grouped-financial-finalization.md`).
 
-Medida com uma instância que só atende HTTP, a segunda mudança levou a mediana de 1.546 para 1.682 requisições por segundo (duas execuções de 30 s de cada versão: o bastante para ver as sete chamadas, não para fixar o tamanho do ganho). A primeira veio junto com um limite para o que pode esperar pelo banco: a 800 requisições por segundo em laço aberto, o p99 das requisições aceitas caiu de 5,3 s para 272 ms, e 1.401 requisições em 45 s receberam 503 `SERVICE_BUSY` em vez de esperar. Nenhuma das duas mostrou aumentar o que três instâncias atendem no pico. `docs/PERFORMANCE-BATCHING.md` tem as tabelas, as variantes rejeitadas e os limites da medição.
+Medida com uma instância que só atende HTTP, a segunda mudança levou a mediana de 1.546 para 1.682 requisições por segundo (duas execuções de 30 s de cada versão: o bastante para ver as sete chamadas, não para fixar o tamanho do ganho). A primeira veio junto com um limite para o que pode esperar pelo banco: a 800 requisições por segundo em laço aberto, o p99 das requisições aceitas caiu de 5,3 s para 272 ms, e 1.401 requisições em 45 s receberam 503 `SERVICE_BUSY` em vez de esperar. `docs/PERFORMANCE-BATCHING.md` tem as tabelas, as variantes rejeitadas e os limites da medição.
 
 ## Instalar e subir
 
@@ -190,61 +197,61 @@ Uma carga por vez na máquina, e nenhuma suíte de testes enquanto ela roda: uma
 
 Tudo é variável de ambiente, lida e conferida uma vez na subida: um valor errado interrompe o boot com uma mensagem que diz o nome da variável. Os padrões são os valores com que o serviço é entregue. A tabela é gerada a partir do próprio código de configuração (`bun scripts/env-table.ts --write`), por isso está em inglês.
 
+<!-- prettier-ignore-start -->
 <!-- env:start -->
-
-| Variable                         | Default                              | What it is                                                                                             |
-| -------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV`                       | required                             | `development`, `test` or `production`                                                                  |
-| `DATABASE_URL`                   | required                             | the PostgreSQL URL of the runtime role (`wagering_app`), never of the owner                            |
-| `APP_ROLES`                      | `http,consumer,publisher,worker`     | the roles this instance plays                                                                          |
-| `PORT`                           | 3000                                 | the HTTP port                                                                                          |
-| `INSTANCE_ID`                    | the host name                        | the name of the instance in its logs and in `/health/live`                                             |
-| `SQS_COMMAND_QUEUE_URL`          | required by `consumer`               | the FIFO queue of commands                                                                             |
-| `SQS_DLQ_URL`                    | required by `consumer`               | the dead letter queue of the commands                                                                  |
-| `SQS_EVENTS_QUEUE_URL`           | required by `publisher`              | the FIFO queue of events; it must not be the commands queue                                            |
-| `AWS_ENDPOINT_URL`               | none (AWS)                           | the SQS endpoint, for an emulator                                                                      |
-| `AWS_REGION`                     | `us-east-1`                          | the region of the queues                                                                               |
-| `LOG_LEVEL`                      | `info`                               | one of `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`                                    |
-| `FAULT_INJECTION`                | none                                 | a failure hook for the tests; the boot refuses it unless `NODE_ENV` is `test`                          |
-| `PENDING_TTL_MS`                 | 3600000                              | how long a transaction waits for its reference before it is rejected                                   |
-| `PENDING_BACKOFF_BASE_MS`        | 1000                                 | the first wait between two looks at a waiting transaction; it doubles with each look                   |
-| `PENDING_BACKOFF_CAP_MS`         | 300000                               | the longest wait between two looks                                                                     |
-| `PENDING_POLL_MS`                | 1000                                 | how often the worker asks for the waiting transactions that are due                                    |
-| `RECOVERY_GRACE_MS`              | 600000                               | what a deadline gets, at least, after the database was out                                             |
-| `OUTBOX_LEASE_MS`                | 30000                                | how long a publisher holds the events it claimed                                                       |
-| `OUTBOX_POLL_MS`                 | 200                                  | how often an idle publisher looks for events                                                           |
-| `SQS_VISIBILITY_TIMEOUT_S`       | 30                                   | the visibility timeout a message gets when its turn to be handled comes                                |
-| `SQS_LONG_POLL_S`                | 20                                   | how long a receive waits for messages (never more than half the shutdown grace)                        |
-| `HANDLER_TIMEOUT_MS`             | 15000                                | the time a message has to be handled before it is given back                                           |
-| `BREAKER_COOLDOWN_MIN_MS`        | 1000                                 | the first wait before the breaker probes the database; it doubles with each failed probe               |
-| `BREAKER_COOLDOWN_MAX_MS`        | 30000                                | the longest wait between two probes                                                                    |
-| `LOCK_TIMEOUT_MS`                | 2000                                 | how long a transaction waits for a row lock (then 503 `LOCK_TIMEOUT`)                                  |
-| `STATEMENT_TIMEOUT_MS`           | 5000                                 | the time limit of one statement, on the server                                                         |
-| `IDLE_IN_TRANSACTION_TIMEOUT_MS` | 15000                                | how long the server keeps a transaction that says nothing                                              |
-| `DB_POOL_MAX`                    | 10                                   | connections of one instance                                                                            |
-| `DB_ACQUIRE_TIMEOUT_MS`          | 3000                                 | how long a request waits for a connection of the pool (then 503 `DEPENDENCY_UNAVAILABLE`)              |
-| `DB_QUEUE_MAX`                   | 64                                   | operations that may wait for the main database pool in one instance                                    |
-| `DB_QUEUE_WAIT_MS`               | 100                                  | maximum wait before entering the main database pool (then 503 SERVICE_BUSY; does not open the breaker) |
-| `OUTBOX_DB_POOL_MAX`             | 3                                    | connections the publisher of one instance has of its own, apart from the pool of the requests          |
-| `WALLET_MAX_IN_FLIGHT`           | 1                                    | transactions of one wallet that run at the same time in one instance                                   |
-| `WALLET_MAX_QUEUE`               | 200                                  | requests of one wallet that may wait their turn in one instance                                        |
-| `WALLET_MAX_WAIT_MS`             | 5000                                 | how long a request waits its turn (then 503 `WALLET_BUSY`)                                             |
-| `MESSAGE_MAX_FAILURES`           | 8                                    | failures of its own a message may have before it goes to the dead letters                              |
-| `CONSUMER_CONCURRENCY`           | 10                                   | receive loops of the consumer in one instance                                                          |
-| `SHUTDOWN_GRACE_MS`              | 20000                                | the time a stopping instance has before it exits 1                                                     |
-| `HTTP_KEEP_ALIVE_TIMEOUT_MS`     | 65000                                | how long an idle HTTP connection is kept: longer than the load balancer in front keeps its own         |
-| `OUTBOX_CLAIM_BATCH`             | 100                                  | events a publisher claims at once                                                                      |
-| `OUTBOX_BATCH_PER_AGGREGATE`     | 10                                   | events of one wallet in one `SendMessageBatch` (SQS takes ten)                                         |
-| `OUTBOX_PARALLELISM`             | 5                                    | calls of `SendMessageBatch` at the same time                                                           |
-| `OUTBOX_RETENTION_HOURS`         | 72                                   | how long a published event is kept                                                                     |
-| `INBOX_RETENTION_DAYS`           | 7                                    | how long an inbox row and a failure count are kept                                                     |
-| `PURGE_INTERVAL_MS`              | 60000                                | the time between two purges of old rows                                                                |
-| `PENDING_LEASE_MS`               | 30000                                | how long a worker holds a waiting transaction it claimed                                               |
-| `PENDING_BATCH`                  | 20                                   | waiting transactions a worker claims at once                                                           |
-| `PENDING_CONCURRENCY`            | 4                                    | wallets a worker resolves at the same time                                                             |
-| `OUTBOX_REQUEST_TIMEOUT_MS`      | a quarter of the lease, 5000 at most | the time limit of one call of the publisher to SQS                                                     |
-
+| Variable | Default | What it is |
+|---|---|---|
+| `NODE_ENV` | required | `development`, `test` or `production` |
+| `DATABASE_URL` | required | the PostgreSQL URL of the runtime role (`wagering_app`), never of the owner |
+| `APP_ROLES` | `http,consumer,publisher,worker` | the roles this instance plays |
+| `PORT` | 3000 | the HTTP port |
+| `INSTANCE_ID` | the host name | the name of the instance in its logs and in `/health/live` |
+| `SQS_COMMAND_QUEUE_URL` | required by `consumer` | the FIFO queue of commands |
+| `SQS_DLQ_URL` | required by `consumer` | the dead letter queue of the commands |
+| `SQS_EVENTS_QUEUE_URL` | required by `publisher` | the FIFO queue of events; it must not be the commands queue |
+| `AWS_ENDPOINT_URL` | none (AWS) | the SQS endpoint, for an emulator |
+| `AWS_REGION` | `us-east-1` | the region of the queues |
+| `LOG_LEVEL` | `info` | one of `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` |
+| `FAULT_INJECTION` | none | a failure hook for the tests; the boot refuses it unless `NODE_ENV` is `test` |
+| `PENDING_TTL_MS` | 3600000 | how long a transaction waits for its reference before it is rejected |
+| `PENDING_BACKOFF_BASE_MS` | 1000 | the first wait between two looks at a waiting transaction; it doubles with each look |
+| `PENDING_BACKOFF_CAP_MS` | 300000 | the longest wait between two looks |
+| `PENDING_POLL_MS` | 1000 | how often the worker asks for the waiting transactions that are due |
+| `RECOVERY_GRACE_MS` | 600000 | what a deadline gets, at least, after the database was out |
+| `OUTBOX_LEASE_MS` | 30000 | how long a publisher holds the events it claimed |
+| `OUTBOX_POLL_MS` | 200 | how often an idle publisher looks for events |
+| `SQS_VISIBILITY_TIMEOUT_S` | 30 | the visibility timeout a message gets when its turn to be handled comes |
+| `SQS_LONG_POLL_S` | 20 | how long a receive waits for messages (never more than half the shutdown grace) |
+| `HANDLER_TIMEOUT_MS` | 15000 | the time a message has to be handled before it is given back |
+| `BREAKER_COOLDOWN_MIN_MS` | 1000 | the first wait before the breaker probes the database; it doubles with each failed probe |
+| `BREAKER_COOLDOWN_MAX_MS` | 30000 | the longest wait between two probes |
+| `LOCK_TIMEOUT_MS` | 2000 | how long a transaction waits for a row lock (then 503 `LOCK_TIMEOUT`) |
+| `STATEMENT_TIMEOUT_MS` | 5000 | the time limit of one statement, on the server |
+| `IDLE_IN_TRANSACTION_TIMEOUT_MS` | 15000 | how long the server keeps a transaction that says nothing |
+| `DB_POOL_MAX` | 10 | connections of one instance |
+| `DB_ACQUIRE_TIMEOUT_MS` | 3000 | how long a request waits for a connection of the pool (then 503 `DEPENDENCY_UNAVAILABLE`) |
+| `DB_QUEUE_MAX` | 64 | operations that may wait for the main database pool in one instance |
+| `DB_QUEUE_WAIT_MS` | 100 | maximum wait before entering the main database pool (then 503 SERVICE_BUSY; does not open the breaker) |
+| `OUTBOX_DB_POOL_MAX` | 3 | connections the publisher of one instance has of its own, apart from the pool of the requests |
+| `WALLET_MAX_IN_FLIGHT` | 1 | transactions of one wallet that run at the same time in one instance |
+| `WALLET_MAX_QUEUE` | 200 | requests of one wallet that may wait their turn in one instance |
+| `WALLET_MAX_WAIT_MS` | 5000 | how long a request waits its turn (then 503 `WALLET_BUSY`) |
+| `MESSAGE_MAX_FAILURES` | 8 | failures of its own a message may have before it goes to the dead letters |
+| `CONSUMER_CONCURRENCY` | 10 | receive loops of the consumer in one instance |
+| `SHUTDOWN_GRACE_MS` | 20000 | the time a stopping instance has before it exits 1 |
+| `HTTP_KEEP_ALIVE_TIMEOUT_MS` | 65000 | how long an idle HTTP connection is kept: longer than the load balancer in front keeps its own |
+| `OUTBOX_CLAIM_BATCH` | 100 | events a publisher claims at once |
+| `OUTBOX_BATCH_PER_AGGREGATE` | 10 | events of one wallet in one `SendMessageBatch` (SQS takes ten) |
+| `OUTBOX_PARALLELISM` | 5 | calls of `SendMessageBatch` at the same time |
+| `OUTBOX_RETENTION_HOURS` | 72 | how long a published event is kept |
+| `INBOX_RETENTION_DAYS` | 7 | how long an inbox row and a failure count are kept |
+| `PURGE_INTERVAL_MS` | 60000 | the time between two purges of old rows |
+| `PENDING_LEASE_MS` | 30000 | how long a worker holds a waiting transaction it claimed |
+| `PENDING_BATCH` | 20 | waiting transactions a worker claims at once |
+| `PENDING_CONCURRENCY` | 4 | wallets a worker resolves at the same time |
+| `OUTBOX_REQUEST_TIMEOUT_MS` | a quarter of the lease, 5000 at most | the time limit of one call of the publisher to SQS |
 <!-- env:end -->
+<!-- prettier-ignore-end -->
 
 O cliente SQS lê `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` como o SDK da AWS faz. O executor de migrações lê o `DATABASE_URL` do dono e `APP_DB_PASSWORD`, a senha que ele dá à role de execução.
 
@@ -277,6 +284,7 @@ Resultados medidos, variantes rejeitadas e validação: `docs/PERFORMANCE-BATCHI
 - **Cada decisão em sua página**: `docs/adr/README.md`.
 - **Que teste cobre que requisito**: `docs/TEST-MATRIX.md`.
 - **O teste de carga e o que ele não mostra**: `docs/LOAD-TEST.md`.
+- **A medição em servidor, com disco de verdade**: `docs/SERVER-BENCH.md`.
 - **As escritas agrupadas e o limite de espera, medidos**: `docs/PERFORMANCE-BATCHING.md`.
 
 A arquitetura, as decisões e a matriz de testes estão em inglês; o relatório de carga e o de desempenho, em português.
