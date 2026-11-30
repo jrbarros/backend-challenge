@@ -31,7 +31,7 @@ The database is PostgreSQL 19. A volume left by an earlier version of this stack
 
 ## The API
 
-Every example assumes a replica on port 8080. A request that changes something carries an `Idempotency-Key`; sending it again returns the stored result and changes nothing.
+Every example assumes a replica on port 8080. A submitted transaction carries an `Idempotency-Key`; sending it again returns the stored result and changes nothing. Opening a wallet takes no key: a second wallet for the same player and currency is refused.
 
 ```sh
 # a wallet with 1000.00 BRL

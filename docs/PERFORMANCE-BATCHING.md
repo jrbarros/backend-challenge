@@ -67,9 +67,9 @@ A admissão protege a resposta à sobrecarga e pode recusar mais pedidos do que 
 
 ## Reprodução
 
-Os scripts bench.ts e soak.ts usam os cenários, o cliente, o registro de resultados e a reconciliação do próprio projeto. Os JSONs e a configuração completa da bancada foram preservados em analysis/research_notes/implementacao-performance-2026-11-29, no diretório pai deste repositório. As imagens foram construídas do código alterado como wagering:perf-batched e wagering-load:perf-batched; a imagem original wagering:local foi mantida para comparação.
+A bancada usou os cenários, o cliente, o registro de resultados e a reconciliação do próprio projeto (`test/load/lib`), chamados por dois scripts de medição (bench.ts e soak.ts). Esses scripts, o compose da bancada e os JSONs de cada execução não fazem parte deste repositório: o que fica registrado são os números das tabelas acima, o método e os limites. As imagens foram construídas do código alterado como wagering:perf-batched e wagering-load:perf-batched; a imagem original wagering:local foi mantida para comparação.
 
-A bancada é o projeto Docker wagering-perf-diag, sem portas publicadas e com volume próprio. Seus arquivos foram usados em /tmp/jungle-perf-diag. Os demais serviços Docker não foram alterados. Consulte o ADR 0012 para as decisões de implementação e os parâmetros DB_QUEUE_MAX / DB_QUEUE_WAIT_MS no README.
+A bancada foi um projeto Docker próprio (wagering-perf-diag), sem portas publicadas e com volume próprio, removido depois das medições. Os demais serviços Docker não foram alterados. Consulte o ADR 0012 para as decisões de implementação e os parâmetros DB_QUEUE_MAX / DB_QUEUE_WAIT_MS no README.
 
 
 ## Agrupamento do finalizador — 30/11/2026
@@ -82,7 +82,7 @@ O helper exige escritas independentes: CTEs compartilham snapshot e não têm or
 
 A regressão do driver falhou com onze chamadas antes da alteração e passou com sete depois. Os testes financeiros também cobrem erros SQL, escritas silenciosamente suprimidas, evento parcialmente inserido, concorrência, replay, reversões e resolução pelo worker. A suíte completa e o perfil full de carga não foram executados nesta alteração.
 
-Consulte o ADR 0013. A análise detalhada, os JSONs e os protótipos da pesquisa anterior estão em `../analysis/research_notes/analise-sql-orm-2026-11-29`.
+Consulte o ADR 0013. A análise detalhada, os JSONs e os protótipos desse estudo não fazem parte deste repositório.
 
 
 ### Conferência da implementação incorporada
@@ -96,6 +96,8 @@ Em 30/11, a implementação final foi comparada com `c7aca35` em duas rodadas de
 | 30s | c7aca35 | 1429.1666666666667 / 1662.1 | 1545.6 | 12.66 ms | 11 | 2 |
 | 30s | Implementação incorporada | 1679.6666666666667 / 1684.4333333333334 | 1682.1 | 13.29 ms | 7 | 2 |
 
-A mediana de throughput da rodada de 30 s variou +8.8% em relação à base. Na rodada de 10 s, o código novo teve uma execução de 1.832,7 req/s e outra de 1.457,8 req/s: há dispersão relevante, e não se deve prometer um ganho percentual fixo. Todas as execuções terminaram sem erro ou 503 na janela medida, com as 200 carteiras conciliadas e verificações de replay, conflito, rollback, retry e timeouts aprovadas. `fsync` e `synchronous_commit` continuaram ligados. A redução de chamadas está confirmada; a bancada isolada e compartilhada não estabelece capacidade sustentável com todos os papéis ativos. Os resultados brutos e o harness estão em `../analysis/research_notes/finalizador-agrupado-2026-11-30`.
+A mediana de throughput da rodada de 30 s variou +8.8% em relação à base. Na rodada de 10 s, o código novo teve uma execução de 1.832,7 req/s e outra de 1.457,8 req/s: há dispersão relevante, e não se deve prometer um ganho percentual fixo. Todas as execuções terminaram sem erro ou 503 na janela medida, com as 200 carteiras conciliadas e verificações de replay, conflito, rollback, retry e timeouts aprovadas. `fsync` e `synchronous_commit` continuaram ligados. A redução de chamadas está confirmada; a bancada isolada e compartilhada não estabelece capacidade sustentável com todos os papéis ativos. Os resultados brutos e o harness dessa conferência não fazem parte deste repositório; as duas execuções de cada caso estão na tabela.
 
 Validação da alteração: a primeira rodada teve 136 testes aprovados; a rodada seguinte, com as quatro novas regressões de escritas suprimidas e os cenários de concorrência, teve 35 aprovados. Há testes repetidos entre as rodadas. Typecheck aprovado. Nenhuma migração de schema foi necessária.
+
+Depois dessa alteração, a suíte completa (`bun run test:all`) e o `bun scripts/compose-smoke.ts` foram executados: 1.239 testes aprovados, nenhum pulado, nenhuma falha, e o smoke aprovado. O perfil full de carga continua sem ter sido executado.
