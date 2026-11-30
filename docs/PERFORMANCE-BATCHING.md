@@ -43,7 +43,7 @@ Ensaios adicionais de 60 s de regime, 5 s de aquecimento e 1 s de esfriamento, n
 
 O campo drainSeconds dos JSONs destes ensaios começa ao fim da fase e inclui reenvios, reconciliação e espera pela outbox: não é uma medida isolada da velocidade de drenagem. Não houve divergências; todos os pedidos sem desfecho definitivo foram resolvidos por reenvio, sem duplicar efeitos.
 
-O padrão final permanece **DB_QUEUE_WAIT_MS=100**, com DB_QUEUE_MAX=64. O ensaio de 250 ms foi pior nesta bancada (mais recusas e p99 maior) e não foi adotado. Isso é uma escolha de resposta à saturação, não uma alegação de maior capacidade.
+O padrão final permanece **DB_QUEUE_WAIT_MS=100**, com DB_QUEUE_MAX=64. O ensaio de 250 ms foi pior nesta bancada (mais recusas e p99 maior) e não foi adotado. Isso é uma escolha de resposta à saturação, não uma alegação de maior capacidade. (Depois mudou: no servidor, onde o limite é o disco, a espera de 500 ms com fila de 128 e o pool de 20 foram melhores, e o padrão é esse desde o `docs/adr/0014-pool-and-wal-budget.md`. O ensaio acima foi feito no notebook, onde o limite é a CPU.)
 
 ## Validação
 

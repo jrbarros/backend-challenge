@@ -9,6 +9,19 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (copy .env.example to .env)}
       POSTGRES_DB: wagering
+    # Sized for what the service writes (docs/adr/0014-pool-and-wal-budget.md): with the default WAL budget of 1 GB the checkpoints ran in the middle of
+    # a load and took the disk from the commits, and the pools of the replicas (20 connections each, three more for the publisher) must fit under
+    # max_connections. fsync and synchronous_commit stay on.
+    command:
+      [
+        "postgres",
+        "-c",
+        "max_wal_size=8GB",
+        "-c",
+        "checkpoint_timeout=30min",
+        "-c",
+        "max_connections=200",
+      ]
     # From 18 on the image keeps its data in /var/lib/postgresql/<major>/docker, and refuses to start on a mount at .../data or on the data of
     # another major: a volume that held PostgreSQL 16 has to go first (`docker compose down -v`), or be upgraded with pg_upgrade.
     volumes: ["pgdata:/var/lib/postgresql"]

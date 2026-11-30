@@ -237,10 +237,10 @@ Tudo é variável de ambiente, lida e conferida uma vez na subida: um valor erra
 | `LOCK_TIMEOUT_MS` | 2000 | how long a transaction waits for a row lock (then 503 `LOCK_TIMEOUT`) |
 | `STATEMENT_TIMEOUT_MS` | 5000 | the time limit of one statement, on the server |
 | `IDLE_IN_TRANSACTION_TIMEOUT_MS` | 15000 | how long the server keeps a transaction that says nothing |
-| `DB_POOL_MAX` | 10 | connections of one instance |
+| `DB_POOL_MAX` | 20 | connections of one instance |
 | `DB_ACQUIRE_TIMEOUT_MS` | 3000 | how long a request waits for a connection of the pool (then 503 `DEPENDENCY_UNAVAILABLE`) |
-| `DB_QUEUE_MAX` | 64 | operations that may wait for the main database pool in one instance |
-| `DB_QUEUE_WAIT_MS` | 100 | maximum wait before entering the main database pool (then 503 SERVICE_BUSY; does not open the breaker) |
+| `DB_QUEUE_MAX` | 128 | operations that may wait for the main database pool in one instance |
+| `DB_QUEUE_WAIT_MS` | 500 | maximum wait before entering the main database pool (then 503 SERVICE_BUSY; does not open the breaker) |
 | `OUTBOX_DB_POOL_MAX` | 3 | connections the publisher of one instance has of its own, apart from the pool of the requests |
 | `WALLET_MAX_IN_FLIGHT` | 1 | transactions of one wallet that run at the same time in one instance |
 | `WALLET_MAX_QUEUE` | 200 | requests of one wallet that may wait their turn in one instance |

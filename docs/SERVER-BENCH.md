@@ -141,7 +141,7 @@ São cerca de três transações por escrita: o PostgreSQL confirma várias de u
 
 - É uma máquina, não dedicada, com o gerador nela: o gerador e a solução disputam CPU, e a rede não aparece nos números.
 - O disco é antigo e de consumidor. Com outro disco o limite é outro, e isso não foi medido.
-- A causa das recusas acima de 1.000 requisições por segundo não foi isolada. O disco no limite e os checkpoints são os suspeitos, não o fato provado.
+- A causa das recusas acima de 1.000 requisições por segundo não foi isolada. O disco no limite e os checkpoints são os suspeitos, não o fato provado. Medições posteriores, com o disco amostrado, o banco em RAM e outros padrões de pool e de espera, estão no `docs/adr/0014-pool-and-wal-budget.md`: o disco é o limite, e a política de admissão decide se isso aparece como recusa ou como latência.
 - A fila é emulada, e a fila de eventos nunca foi consumida: 770 mil mensagens se acumularam no emulador ao longo das execuções. Esvaziá-la não mudou o resultado (execuções 4 e 5).
 - As fases duram 20 s: não mostram degradação lenta. O banco cresceu de uma execução para a outra, a mais de 770 mil eventos e 400 mil transações, e a oitava execução atendeu o mesmo que a primeira.
 - Não há fases de queda aqui. Elas estão no `docs/LOAD-TEST.md`.

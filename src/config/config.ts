@@ -167,7 +167,7 @@ const TIMINGS: [
     15_000,
     "how long the server keeps a transaction that says nothing",
   ],
-  ["dbPoolMax", "DB_POOL_MAX", 10, "connections of one instance"],
+  ["dbPoolMax", "DB_POOL_MAX", 20, "connections of one instance"],
   [
     "dbAcquireTimeoutMs",
     "DB_ACQUIRE_TIMEOUT_MS",
@@ -177,13 +177,13 @@ const TIMINGS: [
   [
     "dbQueueMax",
     "DB_QUEUE_MAX",
-    64,
+    128,
     "operations that may wait for the main database pool in one instance",
   ],
   [
     "dbQueueWaitMs",
     "DB_QUEUE_WAIT_MS",
-    100,
+    500,
     "maximum wait before entering the main database pool (then 503 SERVICE_BUSY; does not open the breaker)",
   ],
   [

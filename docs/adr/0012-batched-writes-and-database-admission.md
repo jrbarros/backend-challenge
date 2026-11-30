@@ -1,6 +1,6 @@
 # 0012. Group writes and bound work before the main pool
 
-**Status:** accepted
+**Status:** accepted. The defaults of its pool and admission limits were changed by [0014](0014-pool-and-wal-budget.md); the rest stands.
 
 ## Context
 
