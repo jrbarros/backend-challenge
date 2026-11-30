@@ -93,8 +93,8 @@ Em 30/11, a implementação final foi comparada com `c7aca35` em duas rodadas de
 |---|---|---:|---:|---:|---:|---:|
 | 10s | c7aca35 | 1496.9 / 1534 | 1515.5 | 12.56 ms | 11 | 2 |
 | 10s | Implementação incorporada | 1832.7 / 1457.8 | 1645.2 | 14.94 ms | 7 | 2 |
-| 30s | c7aca35 | 1429.1666666666667 / 1662.1 | 1545.6 | 12.66 ms | 11 | 2 |
-| 30s | Implementação incorporada | 1679.6666666666667 / 1684.4333333333334 | 1682.1 | 13.29 ms | 7 | 2 |
+| 30s | c7aca35 | 1429.2 / 1662.1 | 1545.6 | 12.66 ms | 11 | 2 |
+| 30s | Implementação incorporada | 1679.7 / 1684.4 | 1682.1 | 13.29 ms | 7 | 2 |
 
 A mediana de throughput da rodada de 30 s variou +8.8% em relação à base. Na rodada de 10 s, o código novo teve uma execução de 1.832,7 req/s e outra de 1.457,8 req/s: há dispersão relevante, e não se deve prometer um ganho percentual fixo. Todas as execuções terminaram sem erro ou 503 na janela medida, com as 200 carteiras conciliadas e verificações de replay, conflito, rollback, retry e timeouts aprovadas. `fsync` e `synchronous_commit` continuaram ligados. A redução de chamadas está confirmada; a bancada isolada e compartilhada não estabelece capacidade sustentável com todos os papéis ativos. Os resultados brutos e o harness dessa conferência não fazem parte deste repositório; as duas execuções de cada caso estão na tabela.
 
