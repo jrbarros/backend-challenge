@@ -26,14 +26,14 @@
   {
     "id": "race-instead-of-all",
     "file": "test/support/compose-wait.ts",
-    "old": "Promise.all([waitForPg",
-    "new": "Promise.race([waitForPg"
+    "old": "  await Promise.all([",
+    "new": "  await Promise.race(["
   },
   {
     "id": "wait-timeout-ignored",
     "file": "test/support/compose-wait.ts",
-    "old": "{ timeoutMs, intervalMs: 200,",
-    "new": "{ timeoutMs: 60_000, intervalMs: 200,"
+    "old": "    timeoutMs,",
+    "new": "    timeoutMs: 60_000,"
   },
   {
     "id": "wait-error-hides-the-fix",
@@ -170,8 +170,8 @@
   {
     "id": "caps-all-ignored",
     "file": "test/support/caps.ts",
-    "old": "enabled.includes('all') ? [] : ",
-    "new": "",
+    "old": "  const missing = enabled.includes(\"all\")\n    ? []\n    : caps.filter((c) => !enabled.includes(c));",
+    "new": "  const missing = caps.filter((c) => !enabled.includes(c));",
     "tests": ["test/support/caps.test.ts"]
   },
   {
@@ -212,22 +212,22 @@
   {
     "id": "caps-unknown-allowed",
     "file": "test/support/caps.ts",
-    "old": "if (unknown.length) throw",
-    "new": "if (false) throw",
+    "old": "  if (unknown.length)",
+    "new": "  if (false)",
     "tests": ["test/support/caps.test.ts"]
   },
   {
     "id": "caps-all-is-unknown",
     "file": "test/support/caps.ts",
-    "old": "c !== 'all' && ",
-    "new": "",
+    "old": "    (c) => c !== \"all\" && !CAPABILITIES.includes(c as Capability),",
+    "new": "    (c) => !CAPABILITIES.includes(c as Capability),",
     "tests": ["test/support/caps.test.ts"]
   },
   {
     "id": "caps-unset-means-all",
     "file": "test/support/caps.ts",
-    "old": "process.env.CAPS ?? ''",
-    "new": "process.env.CAPS ?? 'all'",
+    "old": "  const enabled = (process.env.CAPS ?? \"\")",
+    "new": "  const enabled = (process.env.CAPS ?? \"all\")",
     "tests": ["test/support/caps.test.ts"]
   },
   {
@@ -247,71 +247,71 @@
   {
     "id": "guard-node-env-unchecked",
     "file": "test/support/env-guard.ts",
-    "old": "if (env.NODE_ENV !== 'test') throw",
-    "new": "if (false) throw",
+    "old": "  if (env.NODE_ENV !== \"test\")",
+    "new": "  if (false)",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-node-env-only-production",
     "file": "test/support/env-guard.ts",
-    "old": "env.NODE_ENV !== 'test'",
-    "new": "env.NODE_ENV === 'production'",
+    "old": "  if (env.NODE_ENV !== \"test\")",
+    "new": "  if (env.NODE_ENV === \"production\")",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-mikro-prefix",
     "file": "test/support/env-guard.ts",
-    "old": "k.startsWith('MIKRO_ORM_')",
-    "new": "k.startsWith('MIKRO_ORM__')",
+    "old": "    (k) => k.startsWith(\"MIKRO_ORM_\") && !WRITTEN_BY_THE_ORM.has(k),",
+    "new": "    (k) => k.startsWith(\"MIKRO_ORM__\") && !WRITTEN_BY_THE_ORM.has(k),",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-mikro-unchecked",
     "file": "test/support/env-guard.ts",
-    "old": "if (orm.length) throw",
-    "new": "if (false) throw",
+    "old": "  if (orm.length)",
+    "new": "  if (false)",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-scheme-unchecked",
     "file": "test/support/env-guard.ts",
-    "old": "if (!schemes.includes(url.protocol)) throw",
-    "new": "if (false) throw",
+    "old": "  if (!schemes.includes(url.protocol))",
+    "new": "  if (false)",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-scheme-postgresql-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['postgres:', 'postgresql:']",
-    "new": "['postgres:']",
+    "old": "    [\"postgres:\", \"postgresql:\"],",
+    "new": "    [\"postgres:\"],",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-host-unchecked",
     "file": "test/support/env-guard.ts",
-    "old": "if (!HOSTS.includes(url.hostname)) throw",
-    "new": "if (false) throw",
+    "old": "  if (!HOSTS.includes(url.hostname))",
+    "new": "  if (false)",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-host-localhost-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "const HOSTS = ['127.0.0.1', 'localhost'];",
-    "new": "const HOSTS = ['127.0.0.1'];",
+    "old": "const HOSTS = [\"127.0.0.1\", \"localhost\"];",
+    "new": "const HOSTS = [\"127.0.0.1\"];",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-host-loopback-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "const HOSTS = ['127.0.0.1', 'localhost'];",
-    "new": "const HOSTS = ['localhost'];",
+    "old": "const HOSTS = [\"127.0.0.1\", \"localhost\"];",
+    "new": "const HOSTS = [\"localhost\"];",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-port-unchecked",
     "file": "test/support/env-guard.ts",
-    "old": "if (!ports.map(String).includes(url.port)) throw",
-    "new": "if (false) throw",
+    "old": "  if (!ports.map(String).includes(url.port))",
+    "new": "  if (false)",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
@@ -359,92 +359,92 @@
   {
     "id": "guard-name-unchecked",
     "file": "test/support/env-guard.ts",
-    "old": "if (!DATABASE_NAME.test(database)) throw",
-    "new": "if (false) throw",
+    "old": "    if (!DATABASE_NAME.test(database))",
+    "new": "    if (false)",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-query-unchecked",
     "file": "test/support/env-guard.ts",
-    "old": "if (override) throw",
-    "new": "if (false) throw",
+    "old": "  if (override)",
+    "new": "  if (false)",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-query-host-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['host', 'hostaddr', 'port', 'dbname', 'database']",
-    "new": "['hostaddr', 'port', 'dbname', 'database']",
+    "old": "const QUERY_OVERRIDES = [\"host\", \"hostaddr\", \"port\", \"dbname\", \"database\"]; // libpq lets the query string replace the URL parts",
+    "new": "const QUERY_OVERRIDES = [\"hostaddr\", \"port\", \"dbname\", \"database\"]; // libpq lets the query string replace the URL parts",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-query-hostaddr-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['host', 'hostaddr', 'port', 'dbname', 'database']",
-    "new": "['host', 'port', 'dbname', 'database']",
+    "old": "const QUERY_OVERRIDES = [\"host\", \"hostaddr\", \"port\", \"dbname\", \"database\"]; // libpq lets the query string replace the URL parts",
+    "new": "const QUERY_OVERRIDES = [\"host\", \"port\", \"dbname\", \"database\"]; // libpq lets the query string replace the URL parts",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-query-port-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['host', 'hostaddr', 'port', 'dbname', 'database']",
-    "new": "['host', 'hostaddr', 'dbname', 'database']",
+    "old": "const QUERY_OVERRIDES = [\"host\", \"hostaddr\", \"port\", \"dbname\", \"database\"]; // libpq lets the query string replace the URL parts",
+    "new": "const QUERY_OVERRIDES = [\"host\", \"hostaddr\", \"dbname\", \"database\"]; // libpq lets the query string replace the URL parts",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-query-dbname-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['host', 'hostaddr', 'port', 'dbname', 'database']",
-    "new": "['host', 'hostaddr', 'port', 'database']",
+    "old": "const QUERY_OVERRIDES = [\"host\", \"hostaddr\", \"port\", \"dbname\", \"database\"]; // libpq lets the query string replace the URL parts",
+    "new": "const QUERY_OVERRIDES = [\"host\", \"hostaddr\", \"port\", \"database\"]; // libpq lets the query string replace the URL parts",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-query-database-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['host', 'hostaddr', 'port', 'dbname', 'database']",
-    "new": "['host', 'hostaddr', 'port', 'dbname']",
+    "old": "const QUERY_OVERRIDES = [\"host\", \"hostaddr\", \"port\", \"dbname\", \"database\"]; // libpq lets the query string replace the URL parts",
+    "new": "const QUERY_OVERRIDES = [\"host\", \"hostaddr\", \"port\", \"dbname\"]; // libpq lets the query string replace the URL parts",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-sqs-aws-endpoint-url-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['AWS_ENDPOINT_URL', 'SQS_COMMAND_QUEUE_URL', 'SQS_DLQ_URL', 'SQS_EVENTS_QUEUE_URL']",
-    "new": "['SQS_COMMAND_QUEUE_URL', 'SQS_DLQ_URL', 'SQS_EVENTS_QUEUE_URL']",
+    "old": "const SQS_VARIABLES = [\n  \"AWS_ENDPOINT_URL\",\n  \"SQS_COMMAND_QUEUE_URL\",",
+    "new": "const SQS_VARIABLES = [\n  \"SQS_COMMAND_QUEUE_URL\",",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-sqs-sqs-command-queue-url-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['AWS_ENDPOINT_URL', 'SQS_COMMAND_QUEUE_URL', 'SQS_DLQ_URL', 'SQS_EVENTS_QUEUE_URL']",
-    "new": "['AWS_ENDPOINT_URL', 'SQS_DLQ_URL', 'SQS_EVENTS_QUEUE_URL']",
+    "old": "  \"AWS_ENDPOINT_URL\",\n  \"SQS_COMMAND_QUEUE_URL\",\n  \"SQS_DLQ_URL\",",
+    "new": "  \"AWS_ENDPOINT_URL\",\n  \"SQS_DLQ_URL\",",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-sqs-sqs-dlq-url-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['AWS_ENDPOINT_URL', 'SQS_COMMAND_QUEUE_URL', 'SQS_DLQ_URL', 'SQS_EVENTS_QUEUE_URL']",
-    "new": "['AWS_ENDPOINT_URL', 'SQS_COMMAND_QUEUE_URL', 'SQS_EVENTS_QUEUE_URL']",
+    "old": "  \"SQS_COMMAND_QUEUE_URL\",\n  \"SQS_DLQ_URL\",\n  \"SQS_EVENTS_QUEUE_URL\",",
+    "new": "  \"SQS_COMMAND_QUEUE_URL\",\n  \"SQS_EVENTS_QUEUE_URL\",",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-sqs-sqs-events-queue-url-dropped",
     "file": "test/support/env-guard.ts",
-    "old": "['AWS_ENDPOINT_URL', 'SQS_COMMAND_QUEUE_URL', 'SQS_DLQ_URL', 'SQS_EVENTS_QUEUE_URL']",
-    "new": "['AWS_ENDPOINT_URL', 'SQS_COMMAND_QUEUE_URL', 'SQS_DLQ_URL']",
+    "old": "  \"SQS_DLQ_URL\",\n  \"SQS_EVENTS_QUEUE_URL\",\n];",
+    "new": "  \"SQS_DLQ_URL\",\n];",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-sqs-checks-pg-port",
     "file": "test/support/env-guard.ts",
-    "old": "['http:', 'https:'], [TEST_SQS_PORT, ...proxyPorts])",
-    "new": "['http:', 'https:'], [TEST_PG_PORT, ...proxyPorts])",
+    "old": "        [TEST_SQS_PORT, ...proxyPorts],",
+    "new": "        [TEST_PG_PORT, ...proxyPorts],",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
     "id": "guard-pg-checks-sqs-port",
     "file": "test/support/env-guard.ts",
-    "old": "['postgres:', 'postgresql:'], [TEST_PG_PORT, ...proxyPorts])",
-    "new": "['postgres:', 'postgresql:'], [TEST_SQS_PORT, ...proxyPorts])",
+    "old": "    [TEST_PG_PORT, ...proxyPorts],",
+    "new": "    [TEST_SQS_PORT, ...proxyPorts],",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
@@ -457,8 +457,8 @@
   {
     "id": "guard-unset-sqs-is-checked",
     "file": "test/support/env-guard.ts",
-    "old": "if (env[name] !== undefined) checkServer",
-    "new": "if (true) checkServer",
+    "old": "    if (env[name] !== undefined)",
+    "new": "    if (true)",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
@@ -471,8 +471,8 @@
   {
     "id": "connected-asks-the-wrong-question",
     "file": "test/support/env-guard.ts",
-    "old": "'select current_database()'",
-    "new": "'select current_user'",
+    "old": "    \"select current_database()\",",
+    "new": "    \"select current_user\",",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
@@ -527,8 +527,8 @@
   {
     "id": "suite-admin-url-unchecked",
     "file": "test/support/suite-database.ts",
-    "old": "  assertTestPostgresUrl('adminUrl', opts.adminUrl);\n",
-    "new": "",
+    "old": "  assertTestEnvironment(process.env);\n  assertTestPostgresUrl(\"adminUrl\", opts.adminUrl);\n  const template = templateName(opts.migrationsDir);",
+    "new": "  assertTestEnvironment(process.env);\n  const template = templateName(opts.migrationsDir);",
     "tests": ["test/integration/suite-database.test.ts"]
   },
   {
@@ -541,8 +541,8 @@
   {
     "id": "template-ignores-names",
     "file": "test/support/suite-database.ts",
-    "old": "hash.update(`${f}\\0`).update(readFileSync(join(migrationsDir, f)))",
-    "new": "hash.update(readFileSync(join(migrationsDir, f)))",
+    "old": "    hash\n      .update(`${f}\\0`)\n      .update(readFileSync(join(migrationsDir, f)))\n      .update(\"\\0\");",
+    "new": "    hash.update(readFileSync(join(migrationsDir, f))).update(\"\\0\");",
     "tests": ["test/integration/suite-database.test.ts"]
   },
   {
@@ -569,15 +569,15 @@
   {
     "id": "template-lock-removed",
     "file": "test/support/suite-database.ts",
-    "old": "  await admin.query('select pg_advisory_lock(hashtext($1))', [template]);\n",
-    "new": "",
+    "old": "): Promise<void> {\n  await admin.query(\"select pg_advisory_lock(hashtext($1))\", [template]);\n  if (",
+    "new": "): Promise<void> {\n  if (",
     "tests": ["test/integration/suite-database.test.ts"]
   },
   {
     "id": "template-reuse-removed",
     "file": "test/support/suite-database.ts",
-    "old": "  if ((await admin.query('select 1 from pg_database where datname = $1', [template])).rowCount) return;\n",
-    "new": "",
+    "old": "  await admin.query(\"select pg_advisory_lock(hashtext($1))\", [template]);\n  if (\n    (\n      await admin.query(\"select 1 from pg_database where datname = $1\", [\n        template,\n      ])\n    ).rowCount\n  )\n    return;\n  const building = `${template}_building`;",
+    "new": "  await admin.query(\"select pg_advisory_lock(hashtext($1))\", [template]);\n  const building = `${template}_building`;",
     "tests": ["test/integration/suite-database.test.ts"]
   },
   {
@@ -611,8 +611,8 @@
   {
     "id": "suite-name-too-short",
     "file": "test/support/suite-database.ts",
-    "old": ".replaceAll('-', '').slice(0, 8)",
-    "new": ".replaceAll('-', '').slice(0, 6)",
+    "old": "  const name = `wagering_test_${crypto.randomUUID().replaceAll(\"-\", \"\").slice(0, 8)}`;",
+    "new": "  const name = `wagering_test_${crypto.randomUUID().replaceAll(\"-\", \"\").slice(0, 6)}`;",
     "tests": ["test/integration/suite-database.test.ts"]
   },
   {
@@ -646,22 +646,22 @@
   {
     "id": "runner-order-lost",
     "file": "test/support/suite-database.ts",
-    "old": ".filter((f) => f.endsWith('.sql')).sort();",
-    "new": ".filter((f) => f.endsWith('.sql'));",
+    "old": "    const files = readdirSync(dir)\n      .filter((f) => f.endsWith(\".sql\"))\n      .sort();",
+    "new": "    const files = readdirSync(dir).filter((f) => f.endsWith(\".sql\"));",
     "tests": ["test/integration/suite-database.test.ts"]
   },
   {
     "id": "runner-takes-every-file",
     "file": "test/support/suite-database.ts",
-    "old": ".filter((f) => f.endsWith('.sql')).sort()",
-    "new": ".sort()",
+    "old": "    const files = readdirSync(dir)\n      .filter((f) => f.endsWith(\".sql\"))\n      .sort();",
+    "new": "    const files = readdirSync(dir).sort();",
     "tests": ["test/integration/suite-database.test.ts"]
   },
   {
     "id": "runner-error-without-file",
     "file": "test/support/suite-database.ts",
-    "old": "throw new Error(`${f}: ${(error as Error).message}`, { cause: error });",
-    "new": "throw error;",
+    "old": "          throw new Error(`${f}: ${(error as Error).message}`, {\n            cause: error,\n          });",
+    "new": "          throw error;",
     "tests": ["test/integration/suite-database.test.ts"]
   },
   {
@@ -688,15 +688,15 @@
   {
     "id": "lock-no-transaction",
     "file": "test/support/sql.ts",
-    "old": "    await client.query('begin');\n",
-    "new": "",
+    "old": "  try {\n    await client.query(\"begin\");\n    const { rowCount } = await client.query(",
+    "new": "  try {\n    const { rowCount } = await client.query(",
     "tests": ["test/integration/sql.test.ts"]
   },
   {
     "id": "lock-missing-row-allowed",
     "file": "test/support/sql.ts",
-    "old": "if (!rowCount) throw",
-    "new": "if (false) throw",
+    "old": "    if (!rowCount)\n      throw new Error(`holdRowLock: no row with id ${id} in ${table}`);",
+    "new": "    if (false) throw new Error(`holdRowLock: no row with id ${id} in ${table}`);",
     "tests": ["test/integration/sql.test.ts"]
   },
   {
@@ -709,15 +709,15 @@
   {
     "id": "lock-table-name-unchecked",
     "file": "test/support/sql.ts",
-    "old": "if (!/^[a-z_][a-z0-9_]*$/.test(table)) throw",
-    "new": "if (false) throw",
+    "old": "  if (!/^[a-z_][a-z0-9_]*$/.test(table))",
+    "new": "  if (false)",
     "tests": ["test/integration/sql.test.ts"]
   },
   {
     "id": "lock-release-not-idempotent",
     "file": "test/support/sql.ts",
-    "old": "(released ??= client.query('rollback').then(() => client.end()))",
-    "new": "(client.query('rollback').then(() => client.end()))",
+    "old": "  return {\n    release: () =>\n      (released ??= client.query(\"rollback\").then(() => client.end())),\n  };",
+    "new": "  return { release: () => client.query(\"rollback\").then(() => client.end()) };",
     "tests": ["test/integration/sql.test.ts"]
   },
   {
@@ -730,15 +730,15 @@
   {
     "id": "lock-session-unlabelled",
     "file": "test/support/sql.ts",
-    "old": ", application_name: 'holdRowLock'",
-    "new": "",
+    "old": "  const client = new Client({\n    connectionString: url,\n    application_name: \"holdRowLock\",\n  });",
+    "new": "  const client = new Client({ connectionString: url });",
     "tests": ["test/integration/sql.test.ts"]
   },
   {
     "id": "lock-client-error-unhandled",
     "file": "test/support/sql.ts",
-    "old": "  client.on('error', () => {}); // a drop WITH (FORCE) kills this connection; release() reports it\n",
-    "new": "",
+    "old": "  });\n  client.on(\"error\", () => {}); // a drop WITH (FORCE) kills this connection; release() reports it\n  await client.connect();",
+    "new": "  });\n  await client.connect();",
     "tests": ["test/integration/sql.test.ts"]
   },
   {
@@ -765,8 +765,8 @@
   {
     "id": "proxy-hold-ignored",
     "file": "test/support/tcp-proxy.ts",
-    "old": "while (pipe.to && mode === 'forward' && pipe.queue.length)",
-    "new": "while (pipe.to && pipe.queue.length)",
+    "old": "    while (pipe.to && mode === \"forward\" && pipe.queue.length) {",
+    "new": "    while (pipe.to && pipe.queue.length) {",
     "tests": ["test/support/tcp-proxy.test.ts"]
   },
   {
@@ -1017,8 +1017,8 @@
   {
     "id": "proxy-thaw-never",
     "file": "test/support/tcp-proxy.ts",
-    "old": "if (next === 'forward') {",
-    "new": "if (next === 'blackhole') {",
+    "old": "      if (next === \"forward\") {",
+    "new": "      if (next === \"blackhole\") {",
     "tests": ["test/support/tcp-proxy.test.ts"]
   },
   {
@@ -1038,8 +1038,8 @@
   {
     "id": "proxy-closed-setmode-allowed",
     "file": "test/support/tcp-proxy.ts",
-    "old": "if (closed) throw new Error('tcp proxy is closed');",
-    "new": "",
+    "old": "    setMode(next) {\n      if (closed) throw new Error(\"tcp proxy is closed\");\n      mode = next;",
+    "new": "    setMode(next) {\n      mode = next;",
     "tests": ["test/support/tcp-proxy.test.ts"]
   },
   {
@@ -1073,36 +1073,36 @@
   {
     "id": "cluster-ports-length-unchecked",
     "file": "test/support/cluster.ts",
-    "old": "if (opts.ports && opts.ports.length !== n) throw new Error(",
-    "new": "if (false) throw new Error(",
+    "old": "  if (opts.ports && opts.ports.length !== n)",
+    "new": "  if (false)",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-missing-entry-spawns",
     "file": "test/support/cluster.ts",
-    "old": "if (!(await Bun.file(entry).exists())) throw new Error(",
-    "new": "if (false) throw new Error(",
+    "old": "  if (!(await Bun.file(entry).exists()))\n    throw new Error(`cannot spawn the app: ${entry} not found`);",
+    "new": "  if (false) throw new Error(`cannot spawn the app: ${entry} not found`);",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-env-leaks-parent",
     "file": "test/support/cluster.ts",
-    "old": "    ...passed,\n    NODE_ENV: 'test',",
-    "new": "    ...process.env,\n    NODE_ENV: 'test',",
+    "old": "    ...passed,",
+    "new": "    ...process.env,",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-env-drops-path",
     "file": "test/support/cluster.ts",
-    "old": "const PASS_THROUGH = ['PATH', 'HOME', 'TMPDIR'];",
-    "new": "const PASS_THROUGH = ['HOME', 'TMPDIR'];",
+    "old": "const PASS_THROUGH = [\"PATH\", \"HOME\", \"TMPDIR\"]; // the rest of the test process's env stays out of the app",
+    "new": "const PASS_THROUGH = [\"HOME\", \"TMPDIR\"]; // the rest of the test process's env stays out of the app",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-node-env-missing",
     "file": "test/support/cluster.ts",
-    "old": "    NODE_ENV: 'test',\n    ...opts.env,",
-    "new": "    ...opts.env,",
+    "old": "    ...passed,\n    NODE_ENV: \"test\",\n    ...opts.env,",
+    "new": "    ...passed,\n    ...opts.env,",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
@@ -1122,22 +1122,22 @@
   {
     "id": "cluster-default-roles-wrong",
     "file": "test/support/cluster.ts",
-    "old": "const ALL_ROLES = ['http', 'consumer', 'publisher', 'worker'];",
-    "new": "const ALL_ROLES = ['http'];",
+    "old": "const ALL_ROLES = [\"http\", \"consumer\", \"publisher\", \"worker\"];",
+    "new": "const ALL_ROLES = [\"http\"];",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-roles-ignored",
     "file": "test/support/cluster.ts",
-    "old": "(opts.rolesPerInstance?.[index] ?? ALL_ROLES).join(',')",
-    "new": "ALL_ROLES.join(',')",
+    "old": "    APP_ROLES: (opts.rolesPerInstance?.[index] ?? ALL_ROLES).join(\",\"),",
+    "new": "    APP_ROLES: ALL_ROLES.join(\",\"),",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-roles-joined-wrong",
     "file": "test/support/cluster.ts",
-    "old": ".join(',')",
-    "new": ".join(' ')",
+    "old": "    APP_ROLES: (opts.rolesPerInstance?.[index] ?? ALL_ROLES).join(\",\"),",
+    "new": "    APP_ROLES: (opts.rolesPerInstance?.[index] ?? ALL_ROLES).join(\" \"),",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
@@ -1178,15 +1178,15 @@
   {
     "id": "cluster-log-not-trimmed",
     "file": "test/support/cluster.ts",
-    "old": ".slice(-LOG_LIMIT)",
-    "new": "",
+    "old": "      s.log = (s.log + decoder.decode(chunk, { stream: true })).slice(\n        -LOG_LIMIT,\n      );",
+    "new": "      s.log = s.log + decoder.decode(chunk, { stream: true });",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-log-trim-wrong-end",
     "file": "test/support/cluster.ts",
-    "old": ".slice(-LOG_LIMIT)",
-    "new": ".slice(0, LOG_LIMIT)",
+    "old": "        -LOG_LIMIT,",
+    "new": "        0,\n        LOG_LIMIT,",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
@@ -1206,8 +1206,8 @@
   {
     "id": "cluster-stop-sigkill-first",
     "file": "test/support/cluster.ts",
-    "old": "s.proc.kill('SIGTERM');\n    let timer",
-    "new": "s.proc.kill('SIGKILL');\n    let timer",
+    "old": "    s.proc.kill(\"SIGTERM\");",
+    "new": "    s.proc.kill(\"SIGKILL\");",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
@@ -1269,29 +1269,29 @@
   {
     "id": "cluster-poll-can-hang",
     "file": "test/support/cluster.ts",
-    "old": ", { signal: AbortSignal.timeout(500) }",
-    "new": "",
+    "old": "          const res = await fetch(`http://127.0.0.1:${s.port}/health/live`, {\n            signal: AbortSignal.timeout(500),\n          });",
+    "new": "          const res = await fetch(`http://127.0.0.1:${s.port}/health/live`);",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-boot-timeout-ignored",
     "file": "test/support/cluster.ts",
-    "old": "timeoutMs: bootTimeoutMs, intervalMs: 50",
-    "new": "timeoutMs: 30000, intervalMs: 50",
+    "old": "          timeoutMs: bootTimeoutMs,",
+    "new": "          timeoutMs: 30000,",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-exit-not-detected",
     "file": "test/support/cluster.ts",
-    "old": "if (isDead(proc)) return 'exited';",
-    "new": "",
+    "old": "        async () => {\n          if (isDead(proc)) return \"exited\";\n          const res = await fetch(`http://127.0.0.1:${s.port}/health/live`, {",
+    "new": "        async () => {\n          const res = await fetch(`http://127.0.0.1:${s.port}/health/live`, {",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-failed-boot-leaves-process",
     "file": "test/support/cluster.ts",
-    "old": "      if (!isDead(s.proc)) s.proc.kill('SIGKILL');\n",
-    "new": "",
+    "old": "    for (const s of states) {\n      if (!isDead(s.proc)) s.proc.kill(\"SIGKILL\");\n      await s.proc.exited;",
+    "new": "    for (const s of states) {\n      await s.proc.exited;",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
@@ -1311,8 +1311,8 @@
   {
     "id": "cluster-kill-default-sigkill",
     "file": "test/support/cluster.ts",
-    "old": "async kill(signal = 'SIGTERM') {",
-    "new": "async kill(signal = 'SIGKILL') {",
+    "old": "    async kill(signal = \"SIGTERM\") {",
+    "new": "    async kill(signal = \"SIGKILL\") {",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
@@ -1332,8 +1332,8 @@
   {
     "id": "cluster-restart-mark-missing",
     "file": "test/support/cluster.ts",
-    "old": "      s.log += '\\n[cluster] restart\\n';\n",
-    "new": "",
+    "old": "      await terminate(s);\n      s.log += \"\\n[cluster] restart\\n\";\n      spawn(s);",
+    "new": "      await terminate(s);\n      spawn(s);",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
@@ -1346,29 +1346,29 @@
   {
     "id": "cluster-distinct-pid-unchecked",
     "file": "test/support/cluster.ts",
-    "old": "      shared('a pid', this.instances.map((i) => i.pid));\n",
-    "new": "",
+    "old": "      shared(\n        \"a pid\",\n        this.instances.map((i) => i.pid),\n      );\n      shared(\n        \"an instance id\",",
+    "new": "      shared(\n        \"an instance id\",",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-distinct-id-unchecked",
     "file": "test/support/cluster.ts",
-    "old": "      shared('an instance id', this.instances.map((i) => i.id));\n",
-    "new": "",
+    "old": "      shared(\n        \"an instance id\",\n        this.instances.map((i) => i.id),\n      );\n      shared(\n        \"a port\",",
+    "new": "      shared(\n        \"a port\",",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-distinct-port-unchecked",
     "file": "test/support/cluster.ts",
-    "old": "      shared('a port', this.instances.map((i) => i.port));\n",
-    "new": "",
+    "old": "      );\n      shared(\n        \"a port\",\n        this.instances.map((i) => i.port),\n      );\n      if (this.instances.some((i) => i.pid === process.pid))",
+    "new": "      );\n      if (this.instances.some((i) => i.pid === process.pid))",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "cluster-distinct-self-unchecked",
     "file": "test/support/cluster.ts",
-    "old": "      if (this.instances.some((i) => i.pid === process.pid)) throw new Error('an instance runs inside the test process');\n",
-    "new": "",
+    "old": "      );\n      if (this.instances.some((i) => i.pid === process.pid))\n        throw new Error(\"an instance runs inside the test process\");\n    },",
+    "new": "      );\n    },",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
@@ -1388,15 +1388,15 @@
   {
     "id": "cluster-state-id-off-by-one",
     "file": "test/support/cluster.ts",
-    "old": "const s = { id: `instance-${i + 1}`, port: ports[i]!",
-    "new": "const s = { id: `instance-${i}`, port: ports[i]!",
+    "old": "        id: `instance-${i + 1}`,",
+    "new": "        id: `instance-${i}`,",
     "tests": ["test/support/cluster.test.ts"]
   },
   {
     "id": "guard-proxy-pg-ignored",
     "file": "test/support/env-guard.ts",
-    "old": "assertTestPostgresUrl('DATABASE_URL', env.DATABASE_URL, proxyPorts)",
-    "new": "assertTestPostgresUrl('DATABASE_URL', env.DATABASE_URL)",
+    "old": "      env.DATABASE_URL,\n      proxyPorts,\n    ).pathname.slice(1);",
+    "new": "      env.DATABASE_URL,\n    ).pathname.slice(1);",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
@@ -1416,8 +1416,8 @@
   {
     "id": "guard-port-message-first-only",
     "file": "test/support/env-guard.ts",
-    "old": "${ports.join(' or ')}",
-    "new": "${ports[0]}",
+    "old": "      `${name} port is \"${url.port}\", the test stack listens on ${ports.join(\" or \")}`,",
+    "new": "      `${name} port is \"${url.port}\", the test stack listens on ${ports[0]}`,",
     "tests": ["test/support/env-guard.test.ts"]
   },
   {
@@ -1430,8 +1430,8 @@
   {
     "id": "builders-money-default-currency",
     "file": "test/support/builders.ts",
-    "old": "currency = 'BRL'",
-    "new": "currency = 'USD'",
+    "old": "export const money = (amount: string, currency = \"BRL\"): MoneyProps => ({",
+    "new": "export const money = (amount: string, currency = \"USD\"): MoneyProps => ({",
     "tests": ["test/support/builders.test.ts"]
   },
   {
@@ -1458,36 +1458,36 @@
   {
     "id": "builders-body-default-provider",
     "file": "test/support/builders.ts",
-    "old": "o.providerId ?? 'provider-a'",
-    "new": "o.providerId ?? 'provider-b'",
+    "old": "    providerId: o.providerId ?? \"provider-a\",",
+    "new": "    providerId: o.providerId ?? \"provider-b\",",
     "tests": ["test/support/builders.test.ts"]
   },
   {
     "id": "builders-body-default-round",
     "file": "test/support/builders.ts",
-    "old": "o.roundId ?? 'round-987'",
-    "new": "o.roundId ?? 'round-1'",
+    "old": "    roundId: o.roundId ?? \"round-987\",",
+    "new": "    roundId: o.roundId ?? \"round-1\",",
     "tests": ["test/support/builders.test.ts"]
   },
   {
     "id": "builders-body-game",
     "file": "test/support/builders.ts",
-    "old": "gameId: 'fortune-chimp'",
-    "new": "gameId: 'other-game'",
+    "old": "    gameId: \"fortune-chimp\",",
+    "new": "    gameId: \"other-game\",",
     "tests": ["test/support/builders.test.ts"]
   },
   {
     "id": "builders-body-reference-always",
     "file": "test/support/builders.ts",
-    "old": "...(o.reference === undefined ? {} : { referenceExternalTransactionId: o.reference }),",
-    "new": "referenceExternalTransactionId: o.reference,",
+    "old": "    ...(o.reference === undefined\n      ? {}\n      : { referenceExternalTransactionId: o.reference }),",
+    "new": "    referenceExternalTransactionId: o.reference,",
     "tests": ["test/support/builders.test.ts"]
   },
   {
     "id": "builders-body-reference-never",
     "file": "test/support/builders.ts",
-    "old": "...(o.reference === undefined ? {} : { referenceExternalTransactionId: o.reference }),",
-    "new": "",
+    "old": "    money: money(o.amount),\n    ...(o.reference === undefined\n      ? {}\n      : { referenceExternalTransactionId: o.reference }),\n  };",
+    "new": "    money: money(o.amount),\n  };",
     "tests": ["test/support/builders.test.ts"]
   },
   {
@@ -1514,8 +1514,8 @@
   {
     "id": "builders-message-type",
     "file": "test/support/builders.ts",
-    "old": "type: 'WagerTransactionRequested',\n    occurredAt",
-    "new": "type: 'WagerTransactionRequest' as 'WagerTransactionRequested',\n    occurredAt",
+    "old": "    type: \"WagerTransactionRequested\",",
+    "new": "    type: \"WagerTransactionRequest\" as \"WagerTransactionRequested\",",
     "tests": ["test/support/builders.test.ts"]
   },
   {
@@ -1535,22 +1535,22 @@
   {
     "id": "api-default-key",
     "file": "test/support/api-client.ts",
-    "old": "`${body.providerId}:${body.externalTransactionId}` : opts.key",
-    "new": "body.externalTransactionId : opts.key",
+    "old": "    const key =\n      opts.key === undefined\n        ? `${body.providerId}:${body.externalTransactionId}`\n        : opts.key;",
+    "new": "    const key = opts.key === undefined ? body.externalTransactionId : opts.key;",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
     "id": "api-key-always-default",
     "file": "test/support/api-client.ts",
-    "old": "const key = opts.key === undefined ?",
-    "new": "const key = true ?",
+    "old": "    const key =\n      opts.key === undefined\n        ? `${body.providerId}:${body.externalTransactionId}`\n        : opts.key;",
+    "new": "    const key = true\n      ? `${body.providerId}:${body.externalTransactionId}`\n      : opts.key;",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
     "id": "api-key-null-sent",
     "file": "test/support/api-client.ts",
-    "old": "key === null ? {} : { 'idempotency-key': key }",
-    "new": "{ 'idempotency-key': String(key) }",
+    "old": "      headers: key === null ? {} : { \"idempotency-key\": key },",
+    "new": "      headers: { \"idempotency-key\": String(key) },",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1563,22 +1563,22 @@
   {
     "id": "api-json-never-parsed",
     "file": "test/support/api-client.ts",
-    "old": "if (text !== '' && (res.headers.get('content-type') ?? '').includes('json')) {",
-    "new": "if (false) {",
+    "old": "    if (\n      text !== \"\" &&\n      (res.headers.get(\"content-type\") ?? \"\").includes(\"json\")\n    ) {",
+    "new": "    if (false) {",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
     "id": "api-text-parsed-anyway",
     "file": "test/support/api-client.ts",
-    "old": ".includes('json')) {",
-    "new": ".includes('')) {",
+    "old": "    if (\n      text !== \"\" &&\n      (res.headers.get(\"content-type\") ?? \"\").includes(\"json\")\n    ) {",
+    "new": "    if (text !== \"\" && (res.headers.get(\"content-type\") ?? \"\").includes(\"\")) {",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
     "id": "api-empty-body-is-text",
     "file": "test/support/api-client.ts",
-    "old": "let body: unknown = text === '' ? undefined : text;",
-    "new": "let body: unknown = text;",
+    "old": "    let body: unknown = text === \"\" ? undefined : text;",
+    "new": "    let body: unknown = text;",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1598,15 +1598,15 @@
   {
     "id": "api-ok-accepts-errors",
     "file": "test/support/api-client.ts",
-    "old": "if (res.status < 200 || res.status >= 300) throw",
-    "new": "if (false) throw",
+    "old": "    if (res.status < 200 || res.status >= 300)\n      throw new ApiError(res.status, res.body, `${method} ${path}`);",
+    "new": "    if (false) throw new ApiError(res.status, res.body, `${method} ${path}`);",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
     "id": "api-ok-only-200",
     "file": "test/support/api-client.ts",
-    "old": "if (res.status < 200 || res.status >= 300) throw",
-    "new": "if (res.status !== 200) throw",
+    "old": "    if (res.status < 200 || res.status >= 300)",
+    "new": "    if (res.status !== 200)",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1619,8 +1619,8 @@
   {
     "id": "api-path-create-wallet",
     "file": "test/support/api-client.ts",
-    "old": "'POST', '/wallets', b",
-    "new": "'POST', '/wallet', b",
+    "old": "    return this.ok(\"POST\", \"/wallets\", b);",
+    "new": "    return this.ok(\"POST\", \"/wallet\", b);",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1654,8 +1654,8 @@
   {
     "id": "api-path-submit",
     "file": "test/support/api-client.ts",
-    "old": "'POST', '/wagering/transactions', {",
-    "new": "'POST', '/wagering/transaction', {",
+    "old": "    return this.request(\"POST\", \"/wagering/transactions\", {",
+    "new": "    return this.request(\"POST\", \"/wagering/transaction\", {",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1668,15 +1668,15 @@
   {
     "id": "api-path-metrics",
     "file": "test/support/api-client.ts",
-    "old": "'GET', '/metrics'",
-    "new": "'GET', '/metric'",
+    "old": "    const res = await this.request(\"GET\", \"/metrics\");",
+    "new": "    const res = await this.request(\"GET\", \"/metric\");",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
     "id": "api-ledger-order",
     "file": "test/support/api-client.ts",
-    "old": "    if (q.cursor !== undefined) params.set('cursor', q.cursor);\n    if (q.limit !== undefined) params.set('limit', String(q.limit));",
-    "new": "    if (q.limit !== undefined) params.set('limit', String(q.limit));\n    if (q.cursor !== undefined) params.set('cursor', q.cursor);",
+    "old": "    if (q.cursor !== undefined) params.set(\"cursor\", q.cursor);\n    if (q.limit !== undefined) params.set(\"limit\", String(q.limit));",
+    "new": "    if (q.limit !== undefined) params.set(\"limit\", String(q.limit));\n    if (q.cursor !== undefined) params.set(\"cursor\", q.cursor);",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1689,15 +1689,15 @@
   {
     "id": "api-ledger-cursor-ignored",
     "file": "test/support/api-client.ts",
-    "old": "    if (q.cursor !== undefined) params.set('cursor', q.cursor);\n",
-    "new": "",
+    "old": "    const params = new URLSearchParams();\n    if (q.cursor !== undefined) params.set(\"cursor\", q.cursor);\n    if (q.limit !== undefined) params.set(\"limit\", String(q.limit));",
+    "new": "    const params = new URLSearchParams();\n    if (q.limit !== undefined) params.set(\"limit\", String(q.limit));",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
     "id": "api-ledger-always-query",
     "file": "test/support/api-client.ts",
-    "old": "${query ? `?${query}` : ''}",
-    "new": "?${query}",
+    "old": "      `/wallets/${encodeURIComponent(walletId)}/ledger${query ? `?${query}` : \"\"}`,",
+    "new": "      `/wallets/${encodeURIComponent(walletId)}/ledger?${query}`,",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1738,8 +1738,8 @@
   {
     "id": "api-metric-labels-ignored",
     "file": "test/support/api-client.ts",
-    "old": "if (Object.entries(labels).every(([k, v]) => have.get(k) === v)) sum += Number(series[3]);",
-    "new": "sum += Number(series[3]);",
+    "old": "      if (Object.entries(labels).every(([k, v]) => have.get(k) === v))\n        sum += Number(series[3]);",
+    "new": "      sum += Number(series[3]);",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1766,15 +1766,15 @@
   {
     "id": "api-metric-always-exposed",
     "file": "test/support/api-client.ts",
-    "old": "if (!exposed) throw",
-    "new": "if (false) throw",
+    "old": "    if (!exposed)",
+    "new": "    if (false)",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
     "id": "api-metric-status-unchecked",
     "file": "test/support/api-client.ts",
-    "old": "    if (res.status !== 200) throw new ApiError(res.status, res.body, 'GET /metrics');\n",
-    "new": "",
+    "old": "    const res = await this.request(\"GET\", \"/metrics\");\n    if (res.status !== 200)\n      throw new ApiError(res.status, res.body, \"GET /metrics\");\n    let exposed = false;",
+    "new": "    const res = await this.request(\"GET\", \"/metrics\");\n    let exposed = false;",
     "tests": ["test/support/api-client.test.ts"]
   },
   {
@@ -1787,8 +1787,8 @@
   {
     "id": "sqs-not-fifo",
     "file": "test/support/sqs-harness.ts",
-    "old": "{ FifoQueue: 'true', ...attributes }",
-    "new": "{ ...attributes }",
+    "old": "            Attributes: { FifoQueue: \"true\", ...attributes },",
+    "new": "            Attributes: { ...attributes },",
     "tests": ["test/integration/sqs-harness.test.ts"]
   },
   {
@@ -1801,15 +1801,15 @@
   {
     "id": "sqs-no-redrive",
     "file": "test/support/sqs-harness.ts",
-    "old": "{ RedrivePolicy: JSON.stringify({ deadLetterTargetArn: dlqArn, maxReceiveCount: 50 }) }",
-    "new": "{}",
+    "old": "  const commands = await create(\"commands\", {\n    RedrivePolicy: JSON.stringify({\n      deadLetterTargetArn: dlqArn,\n      maxReceiveCount: 50,\n    }),\n  });",
+    "new": "  const commands = await create(\"commands\", {});",
     "tests": ["test/integration/sqs-harness.test.ts"]
   },
   {
     "id": "sqs-url-not-by-address",
     "file": "test/support/sqs-harness.ts",
-    "old": "byAddress((await sqs.send(new CreateQueueCommand({ QueueName: `${prefix}-${suffix}.fifo`, Attributes: { FifoQueue: 'true', ...attributes } }))).QueueUrl!)",
-    "new": "(await sqs.send(new CreateQueueCommand({ QueueName: `${prefix}-${suffix}.fifo`, Attributes: { FifoQueue: 'true', ...attributes } }))).QueueUrl!",
+    "old": "    byAddress(\n      (\n        await sqs.send(\n          new CreateQueueCommand({\n            QueueName: `${prefix}-${suffix}.fifo`,\n            Attributes: { FifoQueue: \"true\", ...attributes },\n          }),\n        )\n      ).QueueUrl!,\n    );",
+    "new": "    (\n      await sqs.send(\n        new CreateQueueCommand({\n          QueueName: `${prefix}-${suffix}.fifo`,\n          Attributes: { FifoQueue: \"true\", ...attributes },\n        }),\n      )\n    ).QueueUrl!;",
     "tests": ["test/integration/sqs-harness.test.ts"]
   },
   {
@@ -1836,8 +1836,8 @@
   {
     "id": "sqs-depth-swapped",
     "file": "test/support/sqs-harness.ts",
-    "old": "visible: Number(a.ApproximateNumberOfMessages), inFlight: Number(a.ApproximateNumberOfMessagesNotVisible)",
-    "new": "visible: Number(a.ApproximateNumberOfMessagesNotVisible), inFlight: Number(a.ApproximateNumberOfMessages)",
+    "old": "    visible: Number(a.ApproximateNumberOfMessages),\n    inFlight: Number(a.ApproximateNumberOfMessagesNotVisible),",
+    "new": "    visible: Number(a.ApproximateNumberOfMessagesNotVisible),\n    inFlight: Number(a.ApproximateNumberOfMessages),",
     "tests": ["test/integration/sqs-harness.test.ts"]
   },
   {
@@ -1850,8 +1850,8 @@
   {
     "id": "sqs-drain-no-delete",
     "file": "test/support/sqs-harness.ts",
-    "old": "  if (Messages.length) await sqs.send(new DeleteMessageBatchCommand({ QueueUrl: url, Entries: Messages.map((m, i) => ({ Id: String(i), ReceiptHandle: m.ReceiptHandle! })) }));\n",
-    "new": "",
+    "old": "  );\n  if (Messages.length)\n    await sqs.send(\n      new DeleteMessageBatchCommand({\n        QueueUrl: url,\n        Entries: Messages.map((m, i) => ({\n          Id: String(i),\n          ReceiptHandle: m.ReceiptHandle!,\n        })),\n      }),\n    );\n  return Messages.map((m) => JSON.parse(m.Body!) as ReceivedEvent);",
+    "new": "  );\n  return Messages.map((m) => JSON.parse(m.Body!) as ReceivedEvent);",
     "tests": ["test/integration/sqs-harness.test.ts"]
   },
   {
@@ -1892,8 +1892,8 @@
   {
     "id": "sqs-poll-error-without-ids",
     "file": "test/support/sqs-harness.ts",
-    "old": "; missing: ${[...missing].slice(0, 5).join(', ')}`",
-    "new": "`",
+    "old": "      `timed out waiting for ${missing.size} of ${expectedEventIds.length} events; missing: ${[...missing].slice(0, 5).join(\", \")}`,",
+    "new": "      `timed out waiting for ${missing.size} of ${expectedEventIds.length} events`,",
     "tests": ["test/integration/sqs-harness.test.ts"]
   },
   {
@@ -1913,8 +1913,8 @@
   {
     "id": "inv-ledger-sum-all-wallets",
     "file": "test/support/invariants.ts",
-    "old": "where ${wallet('w.id')} and w.balance <> coalesce(l.net, 0)",
-    "new": "where true and w.balance <> coalesce(l.net, 0)",
+    "old": "          where ${wallet(\"w.id\")} and w.balance <> coalesce(l.net, 0)`,",
+    "new": "          where true and w.balance <> coalesce(l.net, 0)`,",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -1927,15 +1927,15 @@
   {
     "id": "inv-last-after-all-wallets",
     "file": "test/support/invariants.ts",
-    "old": "where ${wallet('w.id')} and w.balance <> coalesce(l.balance_after, 0)",
-    "new": "where true and w.balance <> coalesce(l.balance_after, 0)",
+    "old": "          where ${wallet(\"w.id\")} and w.balance <> coalesce(l.balance_after, 0)`,",
+    "new": "          where true and w.balance <> coalesce(l.balance_after, 0)`,",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
     "id": "inv-versions-all-wallets",
     "file": "test/support/invariants.ts",
-    "old": "where ${wallet('w.id')} and (\n            (v.n is null and w.version <> 1)",
-    "new": "where true and (\n            (v.n is null and w.version <> 1)",
+    "old": "          where ${wallet(\"w.id\")} and (",
+    "new": "          where true and (",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -2004,8 +2004,8 @@
   {
     "id": "inv-arithmetic-all-wallets",
     "file": "test/support/invariants.ts",
-    "old": "where ${wallet('e.wallet_id')}\n            and (case e.direction",
-    "new": "where true\n            and (case e.direction",
+    "old": "          where ${wallet(\"e.wallet_id\")}",
+    "new": "          where true",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -2018,8 +2018,8 @@
   {
     "id": "inv-one-entry-all-wallets",
     "file": "test/support/invariants.ts",
-    "old": "where ${wallet('e.wallet_id')} group by",
-    "new": "where true group by",
+    "old": "          from wallet_ledger_entries e where ${wallet(\"e.wallet_id\")} group by e.wallet_id, e.transaction_id having count(*) > 1`,",
+    "new": "          from wallet_ledger_entries e where true group by e.wallet_id, e.transaction_id having count(*) > 1`,",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -2053,8 +2053,8 @@
   {
     "id": "inv-processed-all-wallets",
     "file": "test/support/invariants.ts",
-    "old": "where ${wallet('t.wallet_id')} and t.status = 'PROCESSED'",
-    "new": "where true and t.status = 'PROCESSED'",
+    "old": "          where ${wallet(\"t.wallet_id\")} and t.status = 'PROCESSED' and t.kind <> 'LOSS' and t.amount > 0",
+    "new": "          where true and t.status = 'PROCESSED' and t.kind <> 'LOSS' and t.amount > 0",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -2074,8 +2074,8 @@
   {
     "id": "inv-unprocessed-all-wallets",
     "file": "test/support/invariants.ts",
-    "old": "where ${wallet('t.wallet_id')} and (t.status <> 'PROCESSED'",
-    "new": "where true and (t.status <> 'PROCESSED'",
+    "old": "          where ${wallet(\"t.wallet_id\")} and (t.status <> 'PROCESSED' or t.kind = 'LOSS')",
+    "new": "          where true and (t.status <> 'PROCESSED' or t.kind = 'LOSS')",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -2088,8 +2088,8 @@
   {
     "id": "inv-negative-all-wallets",
     "file": "test/support/invariants.ts",
-    "old": "where ${wallet('w.id')} and w.balance < 0",
-    "new": "where true and w.balance < 0",
+    "old": "    sql: `select 'wallet ' || w.id as subject, format('balance %s', w.balance) as detail from wallets w where ${wallet(\"w.id\")} and w.balance < 0`,",
+    "new": "    sql: `select 'wallet ' || w.id as subject, format('balance %s', w.balance) as detail from wallets w where true and w.balance < 0`,",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -2137,8 +2137,8 @@
   {
     "id": "inv-wallet-check-skips-exists",
     "file": "test/support/invariants.ts",
-    "old": "const found = await violations(sql, walletId, [WALLET_EXISTS, ...WALLET_RULES]);",
-    "new": "const found = await violations(sql, walletId, [...WALLET_RULES]);",
+    "old": "  const found = await violations(sql, walletId, [\n    WALLET_EXISTS,\n    ...WALLET_RULES,\n  ]);",
+    "new": "  const found = await violations(sql, walletId, [...WALLET_RULES]);",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -2158,8 +2158,8 @@
   {
     "id": "inv-registry-skips-exists",
     "file": "test/support/invariants.ts",
-    "old": "found.push(...(await violations(sql, walletId, [WALLET_EXISTS, ...WALLET_RULES])));",
-    "new": "found.push(...(await violations(sql, walletId, [...WALLET_RULES])));",
+    "old": "    found.push(\n      ...(await violations(sql, walletId, [WALLET_EXISTS, ...WALLET_RULES])),\n    );",
+    "new": "    found.push(...(await violations(sql, walletId, [...WALLET_RULES])));",
     "tests": ["test/integration/invariants.test.ts"]
   },
   {
@@ -2284,22 +2284,22 @@
   {
     "id": "setup-env-region",
     "file": "test/concurrency/_setup.ts",
-    "old": "AWS_REGION: 'us-east-1',",
-    "new": "AWS_REGION: 'eu-west-1',",
+    "old": "      AWS_REGION: \"us-east-1\",",
+    "new": "      AWS_REGION: \"eu-west-1\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-env-key-id",
     "file": "test/concurrency/_setup.ts",
-    "old": "AWS_ACCESS_KEY_ID: 'test',",
-    "new": "AWS_ACCESS_KEY_ID: '',",
+    "old": "      AWS_ACCESS_KEY_ID: \"test\",",
+    "new": "      AWS_ACCESS_KEY_ID: \"\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-env-secret",
     "file": "test/concurrency/_setup.ts",
-    "old": "AWS_SECRET_ACCESS_KEY: 'test',",
-    "new": "AWS_SECRET_ACCESS_KEY: '',",
+    "old": "      AWS_SECRET_ACCESS_KEY: \"test\",",
+    "new": "      AWS_SECRET_ACCESS_KEY: \"\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2326,8 +2326,8 @@
   {
     "id": "setup-env-fault",
     "file": "test/concurrency/_setup.ts",
-    "old": "FAULT_INJECTION: '',",
-    "new": "FAULT_INJECTION: 'fail_before_commit',",
+    "old": "      FAULT_INJECTION: \"\",",
+    "new": "      FAULT_INJECTION: \"fail_before_commit\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2361,8 +2361,8 @@
   {
     "id": "setup-roles-ignored",
     "file": "test/concurrency/_setup.ts",
-    "old": "startCluster({ n: o.instances ?? 3, entry, env, rolesPerInstance: o.rolesPerInstance, proxyPorts: proxies && [proxies.pg.port, proxies.sqs.port] })",
-    "new": "startCluster({ n: o.instances ?? 3, entry, env, proxyPorts: proxies && [proxies.pg.port, proxies.sqs.port] })",
+    "old": "      env,\n      rolesPerInstance: o.rolesPerInstance,\n      proxyPorts: proxies && [proxies.pg.port, proxies.sqs.port],",
+    "new": "      env,\n      proxyPorts: proxies && [proxies.pg.port, proxies.sqs.port],",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2452,15 +2452,15 @@
   {
     "id": "setup-open-wallet-no-guard",
     "file": "test/concurrency/_setup.ts",
-    "old": "if (!sql) throw new Error(",
-    "new": "if (false) throw new Error(",
+    "old": "  if (!sql)",
+    "new": "  if (false)",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-open-wallet-player-fixed",
     "file": "test/concurrency/_setup.ts",
-    "old": "createWallet({ playerId: uuid(), initialBalance",
-    "new": "createWallet({ playerId: 'player', initialBalance",
+    "old": "    playerId: uuid(),",
+    "new": "    playerId: \"player\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2473,15 +2473,15 @@
   {
     "id": "setup-bet-kind",
     "file": "test/concurrency/_setup.ts",
-    "old": "wagerBody({ wallet: w, kind: 'BET', amount, externalId })",
-    "new": "wagerBody({ wallet: w, kind: 'WIN', amount, externalId })",
+    "old": "): SubmitBody => wagerBody({ wallet: w, kind: \"BET\", amount, externalId });",
+    "new": "): SubmitBody => wagerBody({ wallet: w, kind: \"WIN\", amount, externalId });",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-refund-kind",
     "file": "test/concurrency/_setup.ts",
-    "old": "kind: 'REFUND',",
-    "new": "kind: 'ROLLBACK',",
+    "old": "  kind: \"REFUND\",",
+    "new": "  kind: \"ROLLBACK\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2494,15 +2494,15 @@
   {
     "id": "setup-refund-reference",
     "file": "test/concurrency/_setup.ts",
-    "old": "-refund`, referenceExternalTransactionId: b.externalTransactionId",
-    "new": "-refund`, referenceExternalTransactionId: b.walletId",
+    "old": "  externalTransactionId: `${b.externalTransactionId}-refund`,\n  referenceExternalTransactionId: b.externalTransactionId,\n});",
+    "new": "  externalTransactionId: `${b.externalTransactionId}-refund`,\n  referenceExternalTransactionId: b.walletId,\n});",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-rollback-kind",
     "file": "test/concurrency/_setup.ts",
-    "old": "kind: 'ROLLBACK',",
-    "new": "kind: 'REFUND',",
+    "old": "  kind: \"ROLLBACK\",",
+    "new": "  kind: \"REFUND\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2515,36 +2515,36 @@
   {
     "id": "setup-rollback-reference",
     "file": "test/concurrency/_setup.ts",
-    "old": "-rollback`, referenceExternalTransactionId: b.externalTransactionId",
-    "new": "-rollback`, referenceExternalTransactionId: b.walletId",
+    "old": "  externalTransactionId: `${b.externalTransactionId}-rollback`,\n  referenceExternalTransactionId: b.externalTransactionId,\n});",
+    "new": "  externalTransactionId: `${b.externalTransactionId}-rollback`,\n  referenceExternalTransactionId: b.walletId,\n});",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-migrator-node-env",
     "file": "test/concurrency/_setup.ts",
-    "old": "NODE_ENV: 'test', APP_DB_PASSWORD: APP_ROLE_PASSWORD, ...extraEnv",
-    "new": "NODE_ENV: 'production', APP_DB_PASSWORD: APP_ROLE_PASSWORD, ...extraEnv",
+    "old": "        NODE_ENV: \"test\",",
+    "new": "        NODE_ENV: \"production\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-migrator-url",
     "file": "test/concurrency/_setup.ts",
-    "old": "DATABASE_URL: databaseUrl }",
-    "new": "DATABASE_URL: TEST_ADMIN_URL }",
+    "old": "        DATABASE_URL: databaseUrl,",
+    "new": "        DATABASE_URL: TEST_ADMIN_URL,",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-migrator-command",
     "file": "test/concurrency/_setup.ts",
-    "old": "[process.execPath, script, 'up']",
-    "new": "[process.execPath, script, 'down']",
+    "old": "    const proc = Bun.spawn([process.execPath, script, \"up\"], {",
+    "new": "    const proc = Bun.spawn([process.execPath, script, \"down\"], {",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-migrator-ignores-failure",
     "file": "test/concurrency/_setup.ts",
-    "old": "if (code !== 0) throw new Error(",
-    "new": "if (false) throw new Error(",
+    "old": "    if (code !== 0)",
+    "new": "    if (false)",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2557,36 +2557,36 @@
   {
     "id": "setup-migrator-extra-env-lost",
     "file": "test/concurrency/_setup.ts",
-    "old": "...extraEnv, DATABASE_URL",
-    "new": "DATABASE_URL",
+    "old": "        APP_DB_PASSWORD: APP_ROLE_PASSWORD,\n        ...extraEnv,\n        DATABASE_URL: databaseUrl,",
+    "new": "        APP_DB_PASSWORD: APP_ROLE_PASSWORD,\n        DATABASE_URL: databaseUrl,",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-timing-outbox",
     "file": "test/concurrency/_setup.ts",
-    "old": "OUTBOX_POLL_MS: '100'",
-    "new": "OUTBOX_POLL_MS: '1000'",
+    "old": "  OUTBOX_POLL_MS: \"100\",",
+    "new": "  OUTBOX_POLL_MS: \"1000\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-timing-pending",
     "file": "test/concurrency/_setup.ts",
-    "old": "PENDING_POLL_MS: '200'",
-    "new": "PENDING_POLL_MS: '2000'",
+    "old": "  PENDING_POLL_MS: \"200\",",
+    "new": "  PENDING_POLL_MS: \"2000\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-timing-long-poll",
     "file": "test/concurrency/_setup.ts",
-    "old": "SQS_LONG_POLL_S: '1'",
-    "new": "SQS_LONG_POLL_S: '20'",
+    "old": "  SQS_LONG_POLL_S: \"1\",",
+    "new": "  SQS_LONG_POLL_S: \"20\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-timing-visibility",
     "file": "test/concurrency/_setup.ts",
-    "old": "SQS_VISIBILITY_TIMEOUT_S: '5'",
-    "new": "SQS_VISIBILITY_TIMEOUT_S: '30'",
+    "old": "  SQS_VISIBILITY_TIMEOUT_S: \"5\",",
+    "new": "  SQS_VISIBILITY_TIMEOUT_S: \"30\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2599,22 +2599,22 @@
   {
     "id": "caps-has-capability-ignores-all",
     "file": "test/support/caps.ts",
-    "old": "return enabled.includes('all') || enabled.includes(cap);",
-    "new": "return enabled.includes(cap);",
+    "old": "  return enabled.includes(\"all\") || enabled.includes(cap);",
+    "new": "  return enabled.includes(cap);",
     "tests": ["test/support/caps.test.ts"]
   },
   {
     "id": "caps-has-capability-ignores-name",
     "file": "test/support/caps.ts",
-    "old": "return enabled.includes('all') || enabled.includes(cap);",
-    "new": "return enabled.includes('all');",
+    "old": "  return enabled.includes(\"all\") || enabled.includes(cap);",
+    "new": "  return enabled.includes(\"all\");",
     "tests": ["test/support/caps.test.ts"]
   },
   {
     "id": "caps-has-capability-always",
     "file": "test/support/caps.ts",
-    "old": "return enabled.includes('all') || enabled.includes(cap);",
-    "new": "return true;",
+    "old": "  return enabled.includes(\"all\") || enabled.includes(cap);",
+    "new": "  return true;",
     "tests": ["test/support/caps.test.ts"]
   },
   {
@@ -2641,15 +2641,15 @@
   {
     "id": "setup-suite-env-missing",
     "file": "test/concurrency/_setup.ts",
-    "old": "queues, cluster, proxies, entry, env, stop: () => unwind(false)",
-    "new": "queues, cluster, proxies, entry, stop: () => unwind(false)",
+    "old": "      entry,\n      env,\n      stop: () => unwind(false),",
+    "new": "      entry,\n      stop: () => unwind(false),",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-suite-entry-missing",
     "file": "test/concurrency/_setup.ts",
-    "old": "queues, cluster, proxies, entry, env, stop: () => unwind(false)",
-    "new": "queues, cluster, proxies, env, stop: () => unwind(false)",
+    "old": "      proxies,\n      entry,\n      env,",
+    "new": "      proxies,\n      env,",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2725,22 +2725,22 @@
   {
     "id": "ol-bet-credits",
     "file": "test/support/outcome-ledger.ts",
-    "old": "    case 'BET':\n      return -amount;",
-    "new": "    case 'BET':\n      return amount;",
+    "old": "      return -amount;",
+    "new": "      return amount;",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
     "id": "ol-win-debits",
     "file": "test/support/outcome-ledger.ts",
-    "old": "    case 'WIN':\n      return amount;",
-    "new": "    case 'WIN':\n      return -amount;",
+    "old": "      return amount;",
+    "new": "      return -amount;",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
     "id": "ol-loss-moves",
     "file": "test/support/outcome-ledger.ts",
-    "old": "    case 'LOSS':\n      return 0n;",
-    "new": "    case 'LOSS':\n      return amount;",
+    "old": "      return 0n;",
+    "new": "      return amount;",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
@@ -2781,8 +2781,8 @@
   {
     "id": "ol-reversal-without-refkind-guessed",
     "file": "test/support/outcome-ledger.ts",
-    "old": "if (reversed === undefined) throw new Error(",
-    "new": "if (false) throw new Error(",
+    "old": "      if (reversed === undefined)",
+    "new": "      if (false)",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
@@ -2795,8 +2795,8 @@
   {
     "id": "ol-amount-not-validated",
     "file": "test/support/outcome-ledger.ts",
-    "old": "if (!DECIMAL.test(amount)) throw",
-    "new": "if (false) throw",
+    "old": "  if (!DECIMAL.test(amount))",
+    "new": "  if (false)",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
@@ -2809,22 +2809,22 @@
   {
     "id": "ol-fraction-pad-wrong-side",
     "file": "test/support/outcome-ledger.ts",
-    "old": "fraction.padEnd(2, '0')",
-    "new": "fraction.padStart(2, '0')",
+    "old": "  return BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, \"0\"));",
+    "new": "  return BigInt(whole!) * 100n + BigInt(fraction.padStart(2, \"0\"));",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
     "id": "ol-format-no-pad",
     "file": "test/support/outcome-ledger.ts",
-    "old": ".toString().padStart(2, '0')",
-    "new": ".toString()",
+    "old": "  return `${value < 0n ? \"-\" : \"\"}${magnitude / 100n}.${(magnitude % 100n).toString().padStart(2, \"0\")}`;",
+    "new": "  return `${value < 0n ? \"-\" : \"\"}${magnitude / 100n}.${(magnitude % 100n).toString()}`;",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
     "id": "ol-format-no-sign",
     "file": "test/support/outcome-ledger.ts",
-    "old": "${value < 0n ? '-' : ''}",
-    "new": "",
+    "old": "  return `${value < 0n ? \"-\" : \"\"}${magnitude / 100n}.${(magnitude % 100n).toString().padStart(2, \"0\")}`;",
+    "new": "  return `${magnitude / 100n}.${(magnitude % 100n).toString().padStart(2, \"0\")}`;",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
@@ -2837,36 +2837,36 @@
   {
     "id": "ol-conflict-wallet",
     "file": "test/support/outcome-ledger.ts",
-    "old": "first.walletId !== o.walletId || ",
-    "new": "",
+    "old": "    if (\n      first.walletId !== o.walletId ||\n      first.kind !== o.kind ||",
+    "new": "    if (\n      first.kind !== o.kind ||",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
     "id": "ol-conflict-kind",
     "file": "test/support/outcome-ledger.ts",
-    "old": "first.kind !== o.kind || ",
-    "new": "",
+    "old": "      first.walletId !== o.walletId ||\n      first.kind !== o.kind ||\n      first.refKind !== o.refKind ||",
+    "new": "      first.walletId !== o.walletId ||\n      first.refKind !== o.refKind ||",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
     "id": "ol-conflict-refkind",
     "file": "test/support/outcome-ledger.ts",
-    "old": "first.refKind !== o.refKind || ",
-    "new": "",
+    "old": "      first.kind !== o.kind ||\n      first.refKind !== o.refKind ||\n      first.amount !== o.amount",
+    "new": "      first.kind !== o.kind ||\n      first.amount !== o.amount",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
     "id": "ol-conflict-amount",
     "file": "test/support/outcome-ledger.ts",
-    "old": "|| first.amount !== o.amount",
-    "new": "",
+    "old": "      first.refKind !== o.refKind ||\n      first.amount !== o.amount",
+    "new": "      first.refKind !== o.refKind",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
     "id": "ol-unknown-wallet-ignored",
     "file": "test/support/outcome-ledger.ts",
-    "old": "if (balance === undefined) throw new Error(",
-    "new": "if (false) throw new Error(",
+    "old": "      if (balance === undefined)",
+    "new": "      if (false)",
     "tests": ["test/support/outcome-ledger.test.ts"]
   },
   {
@@ -2886,15 +2886,15 @@
   {
     "id": "setup-proxy-pg-target",
     "file": "test/concurrency/_setup.ts",
-    "old": "pg: await start({ host: '127.0.0.1', port: TEST_PG_PORT })",
-    "new": "pg: await start({ host: '127.0.0.1', port: TEST_SQS_PORT })",
+    "old": "        pg: await start({ host: \"127.0.0.1\", port: TEST_PG_PORT }),",
+    "new": "        pg: await start({ host: \"127.0.0.1\", port: TEST_SQS_PORT }),",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "setup-proxy-sqs-target",
     "file": "test/concurrency/_setup.ts",
-    "old": "sqs: await start({ host: '127.0.0.1', port: TEST_SQS_PORT })",
-    "new": "sqs: await start({ host: '127.0.0.1', port: TEST_PG_PORT })",
+    "old": "        sqs: await start({ host: \"127.0.0.1\", port: TEST_SQS_PORT }),",
+    "new": "        sqs: await start({ host: \"127.0.0.1\", port: TEST_PG_PORT }),",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -2977,8 +2977,8 @@
   {
     "id": "chaos-proxies-off",
     "file": "test/chaos/_chaos.ts",
-    "old": "({ ...o, proxies: true, env:",
-    "new": "({ ...o, env:",
+    "old": "  ...o,\n  proxies: true,\n  env: { ...CHAOS_TIMINGS, PGAPPNAME: APP_NAME, ...o.env },",
+    "new": "  ...o,\n  env: { ...CHAOS_TIMINGS, PGAPPNAME: APP_NAME, ...o.env },",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -3005,50 +3005,50 @@
   {
     "id": "chaos-app-name-value",
     "file": "test/chaos/_chaos.ts",
-    "old": "export const APP_NAME = 'wagering-app';",
-    "new": "export const APP_NAME = 'app';",
+    "old": "export const APP_NAME = \"wagering-app\";",
+    "new": "export const APP_NAME = \"app\";",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "chaos-statement-timeout",
     "file": "test/chaos/_chaos.ts",
-    "old": "STATEMENT_TIMEOUT_MS: '2000'",
-    "new": "STATEMENT_TIMEOUT_MS: '20000'",
+    "old": "  STATEMENT_TIMEOUT_MS: \"2000\",",
+    "new": "  STATEMENT_TIMEOUT_MS: \"20000\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "chaos-handler-timeout",
     "file": "test/chaos/_chaos.ts",
-    "old": "HANDLER_TIMEOUT_MS: '3000'",
-    "new": "HANDLER_TIMEOUT_MS: '30000'",
+    "old": "  HANDLER_TIMEOUT_MS: \"3000\",",
+    "new": "  HANDLER_TIMEOUT_MS: \"30000\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "chaos-breaker-min",
     "file": "test/chaos/_chaos.ts",
-    "old": "BREAKER_COOLDOWN_MIN_MS: '200'",
-    "new": "BREAKER_COOLDOWN_MIN_MS: '2000'",
+    "old": "  BREAKER_COOLDOWN_MIN_MS: \"200\",",
+    "new": "  BREAKER_COOLDOWN_MIN_MS: \"2000\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "chaos-breaker-max",
     "file": "test/chaos/_chaos.ts",
-    "old": "BREAKER_COOLDOWN_MAX_MS: '800'",
-    "new": "BREAKER_COOLDOWN_MAX_MS: '8000'",
+    "old": "  BREAKER_COOLDOWN_MAX_MS: \"800\",",
+    "new": "  BREAKER_COOLDOWN_MAX_MS: \"8000\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "chaos-visibility",
     "file": "test/chaos/_chaos.ts",
-    "old": "SQS_VISIBILITY_TIMEOUT_S: '5'",
-    "new": "SQS_VISIBILITY_TIMEOUT_S: '30'",
+    "old": "  SQS_VISIBILITY_TIMEOUT_S: \"5\",",
+    "new": "  SQS_VISIBILITY_TIMEOUT_S: \"30\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
     "id": "chaos-recovery-grace",
     "file": "test/chaos/_chaos.ts",
-    "old": "RECOVERY_GRACE_MS: '3000'",
-    "new": "RECOVERY_GRACE_MS: '30000'",
+    "old": "  RECOVERY_GRACE_MS: \"3000\",",
+    "new": "  RECOVERY_GRACE_MS: \"30000\",",
     "tests": ["test/integration/suite-setup.test.ts"]
   },
   {
@@ -3096,36 +3096,36 @@
   {
     "id": "sqs-empty-timeout-ignored",
     "file": "test/support/sqs-harness.ts",
-    "old": "timeoutMs: opts.timeoutMs ?? 30_000, intervalMs: 100",
-    "new": "timeoutMs: 30_000, intervalMs: 100",
+    "old": "      timeoutMs: opts.timeoutMs ?? 30_000,",
+    "new": "      timeoutMs: 30_000,",
     "tests": ["test/integration/sqs-harness.test.ts"]
   },
   {
     "id": "ss-line-comment-kept",
     "file": "test/support/source-scan.ts",
-    "old": ".replace(/^\\s*\\/\\/.*$/, '')",
-    "new": "",
+    "old": "    text = text\n      .replace(/^\\s*\\/\\/.*$/, \"\")\n      .replace(/\\s\\/\\/.*$/, \"\")\n      .replace(/^\\s*\\*(?!\\/).*$/, \"\");",
+    "new": "    text = text.replace(/\\s\\/\\/.*$/, \"\").replace(/^\\s*\\*(?!\\/).*$/, \"\");",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
     "id": "ss-trailing-comment-kept",
     "file": "test/support/source-scan.ts",
-    "old": ".replace(/\\s\\/\\/.*$/, '')",
-    "new": "",
+    "old": "    text = text\n      .replace(/^\\s*\\/\\/.*$/, \"\")\n      .replace(/\\s\\/\\/.*$/, \"\")\n      .replace(/^\\s*\\*(?!\\/).*$/, \"\");",
+    "new": "    text = text.replace(/^\\s*\\/\\/.*$/, \"\").replace(/^\\s*\\*(?!\\/).*$/, \"\");",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
     "id": "ss-star-line-kept",
     "file": "test/support/source-scan.ts",
-    "old": ".replace(/^\\s*\\*(?!\\/).*$/, '')",
-    "new": "",
+    "old": "    text = text\n      .replace(/^\\s*\\/\\/.*$/, \"\")\n      .replace(/\\s\\/\\/.*$/, \"\")\n      .replace(/^\\s*\\*(?!\\/).*$/, \"\");",
+    "new": "    text = text.replace(/^\\s*\\/\\/.*$/, \"\").replace(/\\s\\/\\/.*$/, \"\");",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
     "id": "ss-inline-block-kept",
     "file": "test/support/source-scan.ts",
-    "old": "    text = text.replace(/\\/\\*.*?\\*\\//g, '');\n",
-    "new": "",
+    "old": "    }\n    text = text.replace(/\\/\\*.*?\\*\\//g, \"\");\n    const open = text.indexOf(\"/*\");",
+    "new": "    }\n    const open = text.indexOf(\"/*\");",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
@@ -3138,8 +3138,8 @@
   {
     "id": "ss-block-end-missing",
     "file": "test/support/source-scan.ts",
-    "old": "      if (end < 0) return { line: i + 1, text: '' };\n",
-    "new": "",
+    "old": "      const end = text.indexOf(\"*/\");\n      if (end < 0) return { line: i + 1, text: \"\" };\n      text = text.slice(end + 2);",
+    "new": "      const end = text.indexOf(\"*/\");\n      text = text.slice(end + 2);",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
@@ -3257,15 +3257,15 @@
   {
     "id": "ss-needs-parens-not-counted",
     "file": "test/support/source-scan.ts",
-    "old": "        if (text[close] === '(') depth++;\n",
-    "new": "",
+    "old": "      for (; close < text.length; close++) {\n        if (text[close] === \"(\") depth++;\n        if (text[close] === \")\" && --depth === 0) break;",
+    "new": "      for (; close < text.length; close++) {\n        if (text[close] === \")\" && --depth === 0) break;",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
     "id": "ss-needs-empty-has-argument",
     "file": "test/support/source-scan.ts",
-    "old": "raw === '' ? [] :",
-    "new": "false ? [] :",
+    "old": "      const parts = raw === \"\" ? [] : raw.split(\",\").map((a) => a.trim());",
+    "new": "      const parts = false ? [] : raw.split(\",\").map((a) => a.trim());",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
@@ -3376,8 +3376,8 @@
   {
     "id": "ss-fault-empty-kept",
     "file": "test/support/source-scan.ts",
-    "old": "if (value !== '') values.push(value);",
-    "new": "values.push(value);",
+    "old": "      if (value !== \"\") values.push(value);",
+    "new": "      values.push(value);",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
@@ -3390,15 +3390,15 @@
   {
     "id": "ss-list-any-file",
     "file": "test/support/source-scan.ts",
-    "old": "f.endsWith('.ts')",
-    "new": "f.endsWith('')",
+    "old": "      .filter((f) => f.endsWith(\".ts\"))",
+    "new": "      .filter((f) => f.endsWith(\"\"))",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
     "id": "ss-list-unsorted",
     "file": "test/support/source-scan.ts",
-    "old": ".map((f) => join(dir, f)).sort()",
-    "new": ".map((f) => join(dir, f))",
+    "old": "      .map((f) => join(dir, f))\n      .sort();",
+    "new": "      .map((f) => join(dir, f));",
     "tests": ["test/support/source-scan.test.ts"]
   },
   {
@@ -3425,15 +3425,15 @@
   {
     "id": "meta-e2e-unknown-capability",
     "file": "test/concurrency/c3-distinct-wallets.spec.ts",
-    "old": "needs('submit')('C-3 no global lock",
-    "new": "needs('submti')('C-3 no global lock",
+    "old": "\nneeds(\"submit\")(\n  \"C-3 no global lock: a held wallet does not block another\",",
+    "new": "\nneeds(\"submti\")(\n  \"C-3 no global lock: a held wallet does not block another\",",
     "tests": ["test/meta/capabilities.test.ts"]
   },
   {
     "id": "meta-e2e-dynamic-needs",
     "file": "test/concurrency/c3-distinct-wallets.spec.ts",
-    "old": "needs('submit')('C-3 20 wallets",
-    "new": "needs(...['submit'])('C-3 20 wallets",
+    "old": "\nneeds(\"submit\")(\n  \"C-3 20 wallets x 10 operations in parallel end with exact balances\",",
+    "new": "\nneeds(...[\"submit\"])(\n  \"C-3 20 wallets x 10 operations in parallel end with exact balances\",",
     "tests": ["test/meta/capabilities.test.ts"]
   },
   {
@@ -3453,22 +3453,22 @@
   {
     "id": "meta-e2e-undeclared-fault",
     "file": "test/concurrency/c5-crash-after-commit.spec.ts",
-    "old": "FAULT_INJECTION: 'crash_after_commit_before_ack'",
-    "new": "FAULT_INJECTION: 'crash_after_commit_before_akc'",
+    "old": "        env: { ...env, FAULT_INJECTION: \"crash_after_commit_before_ack\" },",
+    "new": "        env: { ...env, FAULT_INJECTION: \"crash_after_commit_before_akc\" },",
     "tests": ["test/meta/capabilities.test.ts"]
   },
   {
     "id": "h-no-validation",
     "file": "test/load/lib/histogram.ts",
-    "old": "if (!Number.isFinite(ms) || ms < 0) throw",
-    "new": "if (false) throw",
+    "old": "    if (!Number.isFinite(ms) || ms < 0)",
+    "new": "    if (false)",
     "tests": ["test/load/lib/histogram.test.ts"]
   },
   {
     "id": "h-allows-negative",
     "file": "test/load/lib/histogram.ts",
-    "old": "|| ms < 0) throw",
-    "new": ") throw",
+    "old": "    if (!Number.isFinite(ms) || ms < 0)",
+    "new": "    if (!Number.isFinite(ms))",
     "tests": ["test/load/lib/histogram.test.ts"]
   },
   {
@@ -3586,36 +3586,36 @@
   {
     "id": "o-2xx-through-300",
     "file": "test/load/lib/outcome.ts",
-    "old": "status < 300 ? 'ok'",
-    "new": "status <= 300 ? 'ok'",
+    "old": "    status >= 200 && status < 300",
+    "new": "    status >= 200 && status <= 300",
     "tests": ["test/load/lib/outcome.test.ts"]
   },
   {
     "id": "o-business-status",
     "file": "test/load/lib/outcome.ts",
-    "old": "status === 422 ? 'business'",
-    "new": "status === 400 ? 'business'",
+    "old": "      : status === 422",
+    "new": "      : status === 400",
     "tests": ["test/load/lib/outcome.test.ts"]
   },
   {
     "id": "o-conflict-status",
     "file": "test/load/lib/outcome.ts",
-    "old": "status === 409 ? 'conflict'",
-    "new": "status === 400 ? 'conflict'",
+    "old": "        : status === 409",
+    "new": "        : status === 400",
     "tests": ["test/load/lib/outcome.test.ts"]
   },
   {
     "id": "o-backpressure-status",
     "file": "test/load/lib/outcome.ts",
-    "old": "status === 503 ? 'backpressure'",
-    "new": "status >= 500 ? 'backpressure'",
+    "old": "          : status === 503",
+    "new": "          : status >= 500",
     "tests": ["test/load/lib/outcome.test.ts"]
   },
   {
     "id": "o-transaction-id-any-type",
     "file": "test/load/lib/outcome.ts",
-    "old": "typeof fields.transactionId === 'string' ? fields.transactionId : undefined",
-    "new": "fields.transactionId as string | undefined",
+    "old": "    transactionId:\n      typeof fields.transactionId === \"string\"\n        ? fields.transactionId\n        : undefined,",
+    "new": "    transactionId: fields.transactionId as string | undefined,",
     "tests": ["test/load/lib/outcome.test.ts"]
   },
   {
@@ -3628,8 +3628,8 @@
   {
     "id": "o-body-null",
     "file": "test/load/lib/outcome.ts",
-    "old": "typeof body === 'object' && body !== null ?",
-    "new": "typeof body === 'object' ?",
+    "old": "    typeof body === \"object\" && body !== null\n      ? (body as Record<string, unknown>)\n      : {};",
+    "new": "    typeof body === \"object\" ? (body as Record<string, unknown>) : {};",
     "tests": ["test/load/lib/outcome.test.ts"]
   },
   {
@@ -3649,8 +3649,8 @@
   {
     "id": "l-sleeps-when-late",
     "file": "test/load/lib/loops.ts",
-    "old": "for (let wait = intendedAt - now(); wait > 0; wait = intendedAt - now()) await sleep(wait);",
-    "new": "await sleep(intendedAt - now());",
+    "old": "    for (let wait = intendedAt - now(); wait > 0; wait = intendedAt - now())\n      await sleep(wait);",
+    "new": "    await sleep(intendedAt - now());",
     "tests": ["test/load/lib/loops.test.ts"]
   },
   {
@@ -3705,50 +3705,50 @@
   {
     "id": "rec-expected-ok-stays-ok",
     "file": "test/load/lib/recorder.ts",
-    "old": "outcome.kind === 'conflict' || outcome.kind === 'backpressure' ? outcome.kind : 'error'",
-    "new": "outcome.kind",
+    "old": "  if (expectConflict)\n    return outcome.kind === \"conflict\" || outcome.kind === \"backpressure\"\n      ? outcome.kind\n      : \"error\";",
+    "new": "  if (expectConflict) return outcome.kind;",
     "tests": ["test/load/lib/recorder.test.ts", "test/load/lib/phases.test.ts"]
   },
   {
     "id": "rec-expected-backpressure-is-error",
     "file": "test/load/lib/recorder.ts",
-    "old": "outcome.kind === 'conflict' || outcome.kind === 'backpressure' ? outcome.kind : 'error'",
-    "new": "outcome.kind === 'conflict' ? outcome.kind : 'error'",
+    "old": "    return outcome.kind === \"conflict\" || outcome.kind === \"backpressure\"\n      ? outcome.kind\n      : \"error\";",
+    "new": "    return outcome.kind === \"conflict\" ? outcome.kind : \"error\";",
     "tests": ["test/load/lib/recorder.test.ts", "test/load/lib/phases.test.ts"]
   },
   {
     "id": "rec-unexpected-conflict-stays",
     "file": "test/load/lib/recorder.ts",
-    "old": "return outcome.kind === 'conflict' ? 'error' : outcome.kind;",
-    "new": "return outcome.kind;",
+    "old": "  return outcome.kind === \"conflict\" ? \"error\" : outcome.kind;",
+    "new": "  return outcome.kind;",
     "tests": ["test/load/lib/recorder.test.ts", "test/load/lib/phases.test.ts"]
   },
   {
     "id": "rec-timed-backpressure",
     "file": "test/load/lib/recorder.ts",
-    "old": "['ok', 'business', 'conflict']",
-    "new": "['ok', 'business', 'conflict', 'backpressure']",
+    "old": "const TIMED: Kind[] = [\"ok\", \"business\", \"conflict\"];",
+    "new": "const TIMED: Kind[] = [\"ok\", \"business\", \"conflict\", \"backpressure\"];",
     "tests": ["test/load/lib/recorder.test.ts", "test/load/lib/phases.test.ts"]
   },
   {
     "id": "rec-timed-errors",
     "file": "test/load/lib/recorder.ts",
-    "old": "['ok', 'business', 'conflict']",
-    "new": "['ok', 'business', 'conflict', 'error']",
+    "old": "const TIMED: Kind[] = [\"ok\", \"business\", \"conflict\"];",
+    "new": "const TIMED: Kind[] = [\"ok\", \"business\", \"conflict\", \"error\"];",
     "tests": ["test/load/lib/recorder.test.ts", "test/load/lib/phases.test.ts"]
   },
   {
     "id": "rec-timed-not-business",
     "file": "test/load/lib/recorder.ts",
-    "old": "['ok', 'business', 'conflict']",
-    "new": "['ok', 'conflict']",
+    "old": "const TIMED: Kind[] = [\"ok\", \"business\", \"conflict\"];",
+    "new": "const TIMED: Kind[] = [\"ok\", \"conflict\"];",
     "tests": ["test/load/lib/recorder.test.ts", "test/load/lib/phases.test.ts"]
   },
   {
     "id": "rec-timed-not-conflict",
     "file": "test/load/lib/recorder.ts",
-    "old": "['ok', 'business', 'conflict']",
-    "new": "['ok', 'business']",
+    "old": "const TIMED: Kind[] = [\"ok\", \"business\", \"conflict\"];",
+    "new": "const TIMED: Kind[] = [\"ok\", \"business\"];",
     "tests": ["test/load/lib/recorder.test.ts", "test/load/lib/phases.test.ts"]
   },
   {
@@ -3831,8 +3831,8 @@
   {
     "id": "ph-window-by-finish",
     "file": "test/load/lib/phases.ts",
-    "old": "if (startedAt >= steadyFrom && startedAt < steadyTo) recorder.record(",
-    "new": "if (finishedAt >= steadyFrom && finishedAt < steadyTo) recorder.record(",
+    "old": "    if (startedAt >= steadyFrom && startedAt < steadyTo)",
+    "new": "    if (finishedAt >= steadyFrom && finishedAt < steadyTo)",
     "tests": ["test/load/lib/phases.test.ts"]
   },
   {
@@ -3866,15 +3866,15 @@
   {
     "id": "ph-network-error-status",
     "file": "test/load/lib/phases.ts",
-    "old": "outcome = { kind: 'error', status: 0 };",
-    "new": "outcome = { kind: 'error', status: 599 };",
+    "old": "      outcome = { kind: \"error\", status: 0 }; // refused, reset, timed out",
+    "new": "      outcome = { kind: \"error\", status: 599 }; // refused, reset, timed out",
     "tests": ["test/load/lib/phases.test.ts"]
   },
   {
     "id": "ph-network-error-kind",
     "file": "test/load/lib/phases.ts",
-    "old": "outcome = { kind: 'error', status: 0 };",
-    "new": "outcome = { kind: 'backpressure', status: 0 };",
+    "old": "      outcome = { kind: \"error\", status: 0 }; // refused, reset, timed out",
+    "new": "      outcome = { kind: \"backpressure\", status: 0 }; // refused, reset, timed out",
     "tests": ["test/load/lib/phases.test.ts"]
   },
   {
@@ -3887,22 +3887,22 @@
   {
     "id": "ph-reports-scenario-mode",
     "file": "test/load/lib/phases.ts",
-    "old": "  }\n  return { name: scenario.name, mode: o.load.mode,",
-    "new": "  }\n  return { name: scenario.name, mode: scenario.mode,",
+    "old": "    name: scenario.name,\n    mode: o.load.mode,\n    durationMs: o.steadyMs,",
+    "new": "    name: scenario.name,\n    mode: scenario.mode,\n    durationMs: o.steadyMs,",
     "tests": ["test/load/lib/phases.test.ts"]
   },
   {
     "id": "ph-open-mode-from-scenario",
     "file": "test/load/lib/phases.ts",
-    "old": "mode: o.load.mode, durationMs: o.steadyMs, scheduleLagMs: loop.maxScheduleLagMs,",
-    "new": "mode: scenario.mode, durationMs: o.steadyMs, scheduleLagMs: loop.maxScheduleLagMs,",
+    "old": "      mode: o.load.mode,",
+    "new": "      mode: scenario.mode,",
     "tests": ["test/load/lib/phases.test.ts"]
   },
   {
     "id": "ph-schedule-lag-dropped",
     "file": "test/load/lib/phases.ts",
-    "old": "scheduleLagMs: loop.maxScheduleLagMs, ",
-    "new": "",
+    "old": "      durationMs: o.steadyMs,\n      scheduleLagMs: loop.maxScheduleLagMs,\n      ...recorder.summary(o.steadyMs),",
+    "new": "      durationMs: o.steadyMs,\n      ...recorder.summary(o.steadyMs),",
     "tests": ["test/load/lib/phases.test.ts"]
   },
   {
@@ -3915,8 +3915,8 @@
   {
     "id": "ph-reports-total-duration",
     "file": "test/load/lib/phases.ts",
-    "old": "durationMs: o.steadyMs, ...recorder",
-    "new": "durationMs, ...recorder",
+    "old": "    mode: o.load.mode,\n    durationMs: o.steadyMs,\n    ...recorder.summary(o.steadyMs),",
+    "new": "    mode: o.load.mode,\n    durationMs,\n    ...recorder.summary(o.steadyMs),",
     "tests": ["test/load/lib/phases.test.ts"]
   },
   {
@@ -3964,15 +3964,15 @@
   {
     "id": "ph-context-shares-ledger",
     "file": "test/load/lib/phases.ts",
-    "old": "outcomes: new OutcomeLedger(), wallets",
-    "new": "outcomes: sharedLedger, wallets",
+    "old": "  outcomes: new OutcomeLedger(),",
+    "new": "  outcomes: sharedLedger,",
     "tests": ["test/load/lib/scenarios.test.ts", "test/load/lib/phases.test.ts"]
   },
   {
     "id": "l-launches-early",
     "file": "test/load/lib/loops.ts",
-    "old": "for (let wait = intendedAt - now(); wait > 0; wait = intendedAt - now()) await sleep(wait);",
-    "new": "if (intendedAt - now() > 0) await sleep(intendedAt - now());",
+    "old": "    for (let wait = intendedAt - now(); wait > 0; wait = intendedAt - now())\n      await sleep(wait);",
+    "new": "    if (intendedAt - now() > 0) await sleep(intendedAt - now());",
     "tests": ["test/load/lib/loops.test.ts"]
   },
   {
@@ -4011,8 +4011,8 @@
   {
     "id": "mw-reversal-kind",
     "file": "test/load/lib/scenarios/many-wallets.ts",
-    "old": "kind: 'REFUND'",
-    "new": "kind: 'ROLLBACK'",
+    "old": "          kind: \"REFUND\",",
+    "new": "          kind: \"ROLLBACK\",",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4022,8 +4022,8 @@
   {
     "id": "mw-reversal-ref-kind",
     "file": "test/load/lib/scenarios/many-wallets.ts",
-    "old": "refKind: 'BET' }",
-    "new": "refKind: 'WIN' }",
+    "old": "        refKind: \"BET\",",
+    "new": "        refKind: \"WIN\",",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4033,8 +4033,8 @@
   {
     "id": "mw-reversal-amount",
     "file": "test/load/lib/scenarios/many-wallets.ts",
-    "old": "money: original.money }",
-    "new": "money: { amount: '2.00', currency: 'BRL' } }",
+    "old": "          money: original.money,",
+    "new": "          money: { amount: \"2.00\", currency: \"BRL\" },",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4066,8 +4066,8 @@
   {
     "id": "mw-confirms-anything",
     "file": "test/load/lib/scenarios/many-wallets.ts",
-    "old": "outcome.kind !== 'ok' || ",
-    "new": "",
+    "old": "      if (\n        sent.body.kind !== \"BET\" ||\n        outcome.kind !== \"ok\" ||\n        outcome.transactionId === undefined\n      )",
+    "new": "      if (sent.body.kind !== \"BET\" || outcome.transactionId === undefined)",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4077,8 +4077,8 @@
   {
     "id": "mw-confirms-without-id",
     "file": "test/load/lib/scenarios/many-wallets.ts",
-    "old": " || outcome.transactionId === undefined",
-    "new": "",
+    "old": "      if (\n        sent.body.kind !== \"BET\" ||\n        outcome.kind !== \"ok\" ||\n        outcome.transactionId === undefined\n      )\n        return;",
+    "new": "      if (sent.body.kind !== \"BET\" || outcome.kind !== \"ok\") return;",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4088,8 +4088,8 @@
   {
     "id": "mw-confirms-any-kind",
     "file": "test/load/lib/scenarios/many-wallets.ts",
-    "old": "sent.body.kind !== 'BET' || ",
-    "new": "",
+    "old": "      if (\n        sent.body.kind !== \"BET\" ||\n        outcome.kind !== \"ok\" ||\n        outcome.transactionId === undefined\n      )\n        return;",
+    "new": "      if (outcome.kind !== \"ok\" || outcome.transactionId === undefined) return;",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4110,8 +4110,8 @@
   {
     "id": "mw-fallback-reversal",
     "file": "test/load/lib/scenarios/many-wallets.ts",
-    "old": "if (!original) return { body: newBody(wallet, 'BET') };",
-    "new": "if (!original) return { body: newBody(wallet, 'WIN') };",
+    "old": "      if (!original) return { body: newBody(wallet, \"BET\") };",
+    "new": "      if (!original) return { body: newBody(wallet, \"WIN\") };",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4143,8 +4143,8 @@
   {
     "id": "hw-kinds",
     "file": "test/load/lib/scenarios/hot-wallet.ts",
-    "old": "ctx.rng() < 0.5 ? 'BET' : 'WIN'",
-    "new": "'BET'",
+    "old": "      return { body: newBody(wallet, ctx.rng() < 0.5 ? \"BET\" : \"WIN\") };",
+    "new": "      return { body: newBody(wallet, \"BET\") };",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4231,8 +4231,8 @@
   {
     "id": "mx-conflict-not-expected",
     "file": "test/load/lib/scenarios/mixed.ts",
-    "old": "key: defaultKey(original), expectConflict: true }",
-    "new": "key: defaultKey(original) }",
+    "old": "          key: defaultKey(original),\n          expectConflict: true,\n        };",
+    "new": "          key: defaultKey(original),\n        };",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4242,8 +4242,8 @@
   {
     "id": "mx-conflict-same-amount",
     "file": "test/load/lib/scenarios/mixed.ts",
-    "old": "const amount = original.money.amount === '1.01' ? '1.02' : '1.01';",
-    "new": "const amount = original.money.amount;",
+    "old": "        const amount = original.money.amount === \"1.01\" ? \"1.02\" : \"1.01\";",
+    "new": "        const amount = original.money.amount;",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4253,8 +4253,8 @@
   {
     "id": "mx-history-without-answer",
     "file": "test/load/lib/scenarios/mixed.ts",
-    "old": "if (sent.expectConflict || (outcome.kind !== 'ok' && outcome.kind !== 'business')) return;",
-    "new": "if (sent.expectConflict) return;",
+    "old": "      if (\n        sent.expectConflict ||\n        (outcome.kind !== \"ok\" && outcome.kind !== \"business\")\n      )\n        return;",
+    "new": "      if (sent.expectConflict) return;",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4264,8 +4264,8 @@
   {
     "id": "mx-history-conflicts",
     "file": "test/load/lib/scenarios/mixed.ts",
-    "old": "if (sent.expectConflict || (outcome.kind",
-    "new": "if ((outcome.kind",
+    "old": "      if (\n        sent.expectConflict ||\n        (outcome.kind !== \"ok\" && outcome.kind !== \"business\")\n      )\n        return;",
+    "new": "      if (outcome.kind !== \"ok\" && outcome.kind !== \"business\") return;",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4275,8 +4275,8 @@
   {
     "id": "mx-wallets",
     "file": "test/load/lib/scenarios/mixed.ts",
-    "old": "openWallets(ctx, 50, '100000.00')",
-    "new": "openWallets(ctx, 5, '100000.00')",
+    "old": "      await openWallets(ctx, 50, \"100000.00\");",
+    "new": "      await openWallets(ctx, 5, \"100000.00\");",
     "tests": [
       "test/load/lib/scenarios.test.ts",
       "test/load/lib/phases.test.ts",
@@ -4286,15 +4286,15 @@
   {
     "id": "stub-replay-201",
     "file": "test/load/stub-server.ts",
-    "old": "json(stored.status === 201 ? 200 : stored.status, { ...stored.body, idempotentReplay: true })",
-    "new": "json(stored.status, { ...stored.body, idempotentReplay: true })",
+    "old": "      return json(stored.status === 201 ? 200 : stored.status, {\n        ...stored.body,\n        idempotentReplay: true,\n      });",
+    "new": "      return json(stored.status, { ...stored.body, idempotentReplay: true });",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-replay-flag",
     "file": "test/load/stub-server.ts",
-    "old": "{ ...stored.body, idempotentReplay: true }",
-    "new": "{ ...stored.body }",
+    "old": "        ...stored.body,\n        idempotentReplay: true,\n      });",
+    "new": "        ...stored.body,\n      });",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -4307,15 +4307,15 @@
   {
     "id": "stub-key-optional",
     "file": "test/load/stub-server.ts",
-    "old": "if (!key) return json(400, { error: 'Idempotency-Key is required' });",
-    "new": "",
+    "old": "  function submit(key: string | null, raw: unknown): Response {\n    if (!key) return json(400, { error: \"Idempotency-Key is required\" });\n    const b = (typeof raw === \"object\" && raw !== null ? raw : {}) as Body;",
+    "new": "  function submit(key: string | null, raw: unknown): Response {\n    const b = (typeof raw === \"object\" && raw !== null ? raw : {}) as Body;",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-zero-amount",
     "file": "test/load/stub-server.ts",
-    "old": "|| amount <= 0n)",
-    "new": "|| amount < 0n)",
+    "old": "      amount <= 0n",
+    "new": "      amount < 0n",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -4335,29 +4335,29 @@
   {
     "id": "stub-bet-credits",
     "file": "test/load/stub-server.ts",
-    "old": "else if (b.kind === 'BET') effect = -amount;",
-    "new": "else if (b.kind === 'BET') effect = amount;",
+    "old": "    else if (b.kind === \"BET\") effect = -amount;",
+    "new": "    else if (b.kind === \"BET\") effect = amount;",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-win-debits",
     "file": "test/load/stub-server.ts",
-    "old": "else if (b.kind === 'WIN') effect = amount;",
-    "new": "else if (b.kind === 'WIN') effect = -amount;",
+    "old": "    else if (b.kind === \"WIN\") effect = amount;",
+    "new": "    else if (b.kind === \"WIN\") effect = -amount;",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-loss-moves",
     "file": "test/load/stub-server.ts",
-    "old": "} else if (b.kind !== 'LOSS') return json(400, { error: 'unknown kind' });",
-    "new": "} else if (b.kind === 'LOSS') effect = amount; else return json(400, { error: 'unknown kind' });",
+    "old": "    } else if (b.kind !== \"LOSS\") return json(400, { error: \"unknown kind\" });",
+    "new": "    } else if (b.kind === \"LOSS\") effect = amount;\n    else return json(400, { error: \"unknown kind\" });",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-unknown-kind",
     "file": "test/load/stub-server.ts",
-    "old": "} else if (b.kind !== 'LOSS') return json(400, { error: 'unknown kind' });",
-    "new": "}",
+    "old": "    } else if (b.kind !== \"LOSS\") return json(400, { error: \"unknown kind\" });",
+    "new": "    }",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -4391,8 +4391,8 @@
   {
     "id": "stub-currency",
     "file": "test/load/stub-server.ts",
-    "old": "if (b.money?.currency !== wallet.currency) failureCode = 'CURRENCY_MISMATCH';",
-    "new": "if (false) failureCode = 'CURRENCY_MISMATCH';",
+    "old": "    if (b.money?.currency !== wallet.currency)\n      failureCode = \"CURRENCY_MISMATCH\";",
+    "new": "    if (false) failureCode = \"CURRENCY_MISMATCH\";",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -4405,15 +4405,15 @@
   {
     "id": "stub-wallet-duplicate",
     "file": "test/load/stub-server.ts",
-    "old": "if (players.has(unique)) return json(409, { error: 'wallet exists' });",
-    "new": "",
+    "old": "        const unique = `${b.playerId}:${b.initialBalance.currency}`;\n        if (players.has(unique)) return json(409, { error: \"wallet exists\" });\n        players.add(unique);",
+    "new": "        const unique = `${b.playerId}:${b.initialBalance.currency}`;\n\n        players.add(unique);",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-wallet-404",
     "file": "test/load/stub-server.ts",
-    "old": ": json(404, { error: 'not found' });\n      }\n      if (req.method === 'POST' && pathname === '/wagering/transactions')",
-    "new": ": json(200, { error: 'not found' });\n      }\n      if (req.method === 'POST' && pathname === '/wagering/transactions')",
+    "old": "          : json(404, { error: \"not found\" });",
+    "new": "          : json(200, { error: \"not found\" });",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -4440,8 +4440,8 @@
   {
     "id": "stub-latency-function",
     "file": "test/load/stub-server.ts",
-    "old": "typeof o.latencyMs === 'function' ? o.latencyMs() : (o.latencyMs ?? 0)",
-    "new": "(typeof o.latencyMs === 'number' ? o.latencyMs : 0)",
+    "old": "      const latency =\n        typeof o.latencyMs === \"function\" ? o.latencyMs() : (o.latencyMs ?? 0);",
+    "new": "      const latency = typeof o.latencyMs === \"number\" ? o.latencyMs : 0;",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -4468,15 +4468,15 @@
   {
     "id": "stub-metrics-labels",
     "file": "test/load/stub-server.ts",
-    "old": "const label = `status=\"${failureCode ? 'REJECTED' : 'PROCESSED'}\",kind=\"${b.kind}\"`;",
-    "new": "const label = `status=\"PROCESSED\",kind=\"${b.kind}\"`;",
+    "old": "    const label = `status=\"${failureCode ? \"REJECTED\" : \"PROCESSED\"}\",kind=\"${b.kind}\"`;",
+    "new": "    const label = `status=\"PROCESSED\",kind=\"${b.kind}\"`;",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-balances-format",
     "file": "test/load/stub-server.ts",
-    "old": "(value % 100n).toString().padStart(2, '0')",
-    "new": "(value % 100n).toString()",
+    "old": "const text = (value: bigint) =>\n  `${value / 100n}.${(value % 100n).toString().padStart(2, \"0\")}`;",
+    "new": "const text = (value: bigint) => `${value / 100n}.${(value % 100n).toString()}`;",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -4489,8 +4489,8 @@
   {
     "id": "rc-keeps-the-point",
     "file": "test/load/lib/reconcile.ts",
-    "old": ".replace(/\\.$/, '')",
-    "new": "",
+    "old": "  const trim = (x: string) => x.replace(/(\\.\\d*?)0+$/, \"$1\").replace(/\\.$/, \"\");",
+    "new": "  const trim = (x: string) => x.replace(/(\\.\\d*?)0+$/, \"$1\");",
     "tests": ["test/load/lib/reconcile.test.ts"]
   },
   {
@@ -4601,22 +4601,22 @@
   {
     "id": "rc-balance-unnamed",
     "file": "test/load/lib/reconcile.ts",
-    "old": "divergences.push({ rule: 'balance-matches-record', walletId, detail",
-    "new": "divergences.push({ rule: 'balance-matches-record', detail",
+    "old": "        rule: \"balance-matches-record\",\n        walletId,\n        detail: `balance ${row.balance} in the system, ${want} from what the client was promised`,",
+    "new": "        rule: \"balance-matches-record\",\n        detail: `balance ${row.balance} in the system, ${want} from what the client was promised`,",
     "tests": ["test/load/lib/reconcile.test.ts"]
   },
   {
     "id": "rc-ledger-unnamed",
     "file": "test/load/lib/reconcile.ts",
-    "old": "divergences.push({ rule: 'ledger-sum-matches-balance', walletId, detail",
-    "new": "divergences.push({ rule: 'ledger-sum-matches-balance', detail",
+    "old": "        rule: \"ledger-sum-matches-balance\",\n        walletId,\n        detail: `ledger credits - debits ${row.ledger}, balance ${row.balance}`,",
+    "new": "        rule: \"ledger-sum-matches-balance\",\n        detail: `ledger credits - debits ${row.ledger}, balance ${row.balance}`,",
     "tests": ["test/load/lib/reconcile.test.ts"]
   },
   {
     "id": "rc-missing-unnamed",
     "file": "test/load/lib/reconcile.ts",
-    "old": "divergences.push({ rule: 'wallet-exists', walletId, detail",
-    "new": "divergences.push({ rule: 'wallet-exists', detail",
+    "old": "        rule: \"wallet-exists\",\n        walletId,\n        detail: `the client has this wallet (balance expected ${want}) and the system does not`,",
+    "new": "        rule: \"wallet-exists\",\n        detail: `the client has this wallet (balance expected ${want}) and the system does not`,",
     "tests": ["test/load/lib/reconcile.test.ts"]
   },
   {
@@ -4664,8 +4664,8 @@
   {
     "id": "env-no-cpu-model",
     "file": "test/load/lib/env-capture.ts",
-    "old": "model: cpus()[0]?.model ?? 'unknown'",
-    "new": "model: 'unknown'",
+    "old": "    cpu: { model: cpus()[0]?.model ?? \"unknown\", cores: cpus().length },",
+    "new": "    cpu: { model: \"unknown\", cores: cpus().length },",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
@@ -4692,63 +4692,63 @@
   {
     "id": "env-docker-untrimmed",
     "file": "test/load/lib/env-capture.ts",
-    "old": "known.docker ?? (await run(['docker', '--version']))?.trim() ?? 'unavailable'",
-    "new": "known.docker ?? (await run(['docker', '--version'])) ?? 'unavailable'",
+    "old": "      known.docker ??\n      (await run([\"docker\", \"--version\"]))?.trim() ??\n      \"unavailable\",",
+    "new": "      known.docker ?? (await run([\"docker\", \"--version\"])) ?? \"unavailable\",",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
     "id": "env-docker-missing-is-empty",
     "file": "test/load/lib/env-capture.ts",
-    "old": "?? 'unavailable'",
-    "new": "?? ''",
+    "old": "    docker:\n      known.docker ??\n      (await run([\"docker\", \"--version\"]))?.trim() ??\n      \"unavailable\",",
+    "new": "    docker: known.docker ?? (await run([\"docker\", \"--version\"]))?.trim() ?? \"\",",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
     "id": "env-git-absent",
     "file": "test/load/lib/env-capture.ts",
-    "old": "sha: sha || 'unknown'",
-    "new": "sha: sha!",
+    "old": "    git: { sha: sha || \"unknown\", dirty },",
+    "new": "    git: { sha: sha!, dirty },",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
     "id": "env-git-empty-sha",
     "file": "test/load/lib/env-capture.ts",
-    "old": "sha: sha || 'unknown'",
-    "new": "sha: sha ?? 'unknown'",
+    "old": "    git: { sha: sha || \"unknown\", dirty },",
+    "new": "    git: { sha: sha ?? \"unknown\", dirty },",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
     "id": "env-dirty-when-unknown",
     "file": "test/load/lib/env-capture.ts",
-    "old": "const dirty = known.gitDirty ?? (await run(['git', 'status', '--porcelain']))?.split('\\n').some(changesTheRun) ?? false;",
-    "new": "const dirty = known.gitDirty ?? (await run(['git', 'status', '--porcelain']))?.split('\\n').some(changesTheRun) ?? true;",
+    "old": "    false;",
+    "new": "    true;",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
     "id": "env-always-dirty",
     "file": "test/load/lib/env-capture.ts",
-    "old": "const dirty = known.gitDirty ?? (await run(['git', 'status', '--porcelain']))?.split('\\n').some(changesTheRun) ?? false;",
-    "new": "const dirty = known.gitDirty ?? (await run(['git', 'status', '--porcelain'])) !== undefined;",
+    "old": "    (await run([\"git\", \"status\", \"--porcelain\"]))\n      ?.split(\"\\n\")\n      .some(changesTheRun) ??\n    false;",
+    "new": "    (await run([\"git\", \"status\", \"--porcelain\"])) !== undefined;",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
     "id": "env-known-commit-ignored",
     "file": "test/load/lib/env-capture.ts",
-    "old": "const sha = known.gitSha ?? (await run(['git', 'rev-parse', 'HEAD']))?.trim();",
-    "new": "const sha = (await run(['git', 'rev-parse', 'HEAD']))?.trim();",
+    "old": "  const sha = known.gitSha ?? (await run([\"git\", \"rev-parse\", \"HEAD\"]))?.trim();",
+    "new": "  const sha = (await run([\"git\", \"rev-parse\", \"HEAD\"]))?.trim();",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
     "id": "env-known-dirty-inverted",
     "file": "test/load/lib/env-capture.ts",
-    "old": "known.gitDirty = env.LOAD_GIT_DIRTY === 'true';",
-    "new": "known.gitDirty = env.LOAD_GIT_DIRTY !== 'true';",
+    "old": "  if (env.LOAD_GIT_DIRTY) known.gitDirty = env.LOAD_GIT_DIRTY === \"true\";",
+    "new": "  if (env.LOAD_GIT_DIRTY) known.gitDirty = env.LOAD_GIT_DIRTY !== \"true\";",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
     "id": "env-documents-count",
     "file": "test/load/lib/env-capture.ts",
-    "old": "const isDocument = (path: string) => path.startsWith('docs/') || path.endsWith('.md');",
+    "old": "const isDocument = (path: string) =>\n  path.startsWith(\"docs/\") || path.endsWith(\".md\");",
     "new": "const isDocument = (_path: string) => false;",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
@@ -4804,8 +4804,8 @@
   {
     "id": "env-no-version",
     "file": "test/load/lib/env-capture.ts",
-    "old": "postgres: { version: pg!.version,",
-    "new": "postgres: { version: '',",
+    "old": "      version: pg!.version,",
+    "new": "      version: \"\",",
     "tests": ["test/load/lib/env-capture.test.ts"]
   },
   {
@@ -4839,8 +4839,8 @@
   {
     "id": "sc-histograms-out-of-the-contract",
     "file": "test/load/lib/scrape.ts",
-    "old": "CONTRACT_METRICS.includes(name.replace(/_(?:bucket|sum|count)$/, ''))",
-    "new": "CONTRACT_METRICS.includes(name)",
+    "old": "const inContract = (name: string) =>\n  CONTRACT_METRICS.includes(name.replace(/_(?:bucket|sum|count)$/, \"\"));",
+    "new": "const inContract = (name: string) => CONTRACT_METRICS.includes(name);",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -4860,8 +4860,8 @@
   {
     "id": "sc-escaped-newline",
     "file": "test/load/lib/scrape.ts",
-    "old": "(c === 'n' ? '\\n' : c)",
-    "new": "c",
+    "old": "const unescape = (s: string) =>\n  s.replace(/\\\\([\"\\\\n])/g, (_m, c: string) => (c === \"n\" ? \"\\n\" : c));",
+    "new": "const unescape = (s: string) => s.replace(/\\\\([\"\\\\n])/g, (_m, c: string) => c);",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -4874,22 +4874,22 @@
   {
     "id": "sc-timestamp-is-the-value",
     "file": "test/load/lib/scrape.ts",
-    "old": "(?:\\s+-?\\d+)?$/.exec(line)",
-    "new": "$/.exec(line)",
+    "old": "    const m =\n      /^([A-Za-z_:][A-Za-z0-9_:]*)(?:\\{(.*)\\})?\\s+(\\S+)(?:\\s+-?\\d+)?$/.exec(\n        line,\n      );",
+    "new": "    const m = /^([A-Za-z_:][A-Za-z0-9_:]*)(?:\\{(.*)\\})?\\s+(\\S+)$/.exec(line);",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
     "id": "sc-pos-inf",
     "file": "test/load/lib/scrape.ts",
-    "old": "s === '+Inf' ? Number.POSITIVE_INFINITY",
-    "new": "s === '+Inf' ? Number.NaN",
+    "old": "    ? Number.POSITIVE_INFINITY",
+    "new": "    ? Number.NaN",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
     "id": "sc-neg-inf",
     "file": "test/load/lib/scrape.ts",
-    "old": "s === '-Inf' ? Number.NEGATIVE_INFINITY",
-    "new": "s === '-Inf' ? Number.NaN",
+    "old": "      ? Number.NEGATIVE_INFINITY",
+    "new": "      ? Number.NaN",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -4923,8 +4923,8 @@
   {
     "id": "sc-last-of-nothing",
     "file": "test/load/lib/scrape.ts",
-    "old": "latest.size === 0 ? Number.NaN : ",
-    "new": "",
+    "old": "    return latest.size === 0\n      ? Number.NaN\n      : [...latest.values()].reduce((a, b) => a + b, 0);",
+    "new": "    return [...latest.values()].reduce((a, b) => a + b, 0);",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -4937,8 +4937,8 @@
   {
     "id": "sc-absent-is-zero",
     "file": "test/load/lib/scrape.ts",
-    "old": "matching.length === 0 ? undefined : ",
-    "new": "",
+    "old": "    return matching.length === 0\n      ? undefined\n      : matching.reduce((total, s) => total + s.value, 0);",
+    "new": "    return matching.reduce((total, s) => total + s.value, 0);",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -4965,15 +4965,15 @@
   {
     "id": "sc-no-interpolation",
     "file": "test/load/lib/scrape.ts",
-    "old": "lowerBound + ((bound - lowerBound) * (rank - lowerCount)) / (count - lowerCount)",
-    "new": "bound",
+    "old": "        return bound === Number.POSITIVE_INFINITY\n          ? lowerBound\n          : lowerBound +\n              ((bound - lowerBound) * (rank - lowerCount)) /\n                (count - lowerCount);",
+    "new": "        return bound === Number.POSITIVE_INFINITY ? lowerBound : bound;",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
     "id": "sc-inf-bucket-is-a-bound",
     "file": "test/load/lib/scrape.ts",
-    "old": "bound === Number.POSITIVE_INFINITY ? lowerBound : ",
-    "new": "",
+    "old": "        return bound === Number.POSITIVE_INFINITY\n          ? lowerBound\n          : lowerBound +\n              ((bound - lowerBound) * (rank - lowerCount)) /\n                (count - lowerCount);",
+    "new": "        return (\n          lowerBound +\n          ((bound - lowerBound) * (rank - lowerCount)) / (count - lowerCount)\n        );",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -5014,8 +5014,8 @@
   {
     "id": "sc-does-not-wake",
     "file": "test/load/lib/scrape.ts",
-    "old": "signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });",
-    "new": "",
+    "old": "    const timer = setTimeout(resolve, ms);\n    signal.addEventListener(\"abort\", () => (clearTimeout(timer), resolve()), {\n      once: true,\n    });\n  });",
+    "new": "    const timer = setTimeout(resolve, ms);\n  });",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -5035,8 +5035,8 @@
   {
     "id": "sc-no-timeout",
     "file": "test/load/lib/scrape.ts",
-    "old": "{ signal: AbortSignal.timeout(this.timeoutMs) }",
-    "new": "{}",
+    "old": "      const res = await fetch(url, {\n        signal: AbortSignal.timeout(this.timeoutMs),\n      });",
+    "new": "      const res = await fetch(url, {});",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -5056,8 +5056,8 @@
   {
     "id": "sc-everything-kept",
     "file": "test/load/lib/scrape.ts",
-    "old": ".filter((s) => inContract(s.name))",
-    "new": "",
+    "old": "      this.scrapes.push({\n        url,\n        samples: parsePrometheus(await res.text()).filter((s) =>\n          inContract(s.name),\n        ),\n      });",
+    "new": "      this.scrapes.push({ url, samples: parsePrometheus(await res.text()) });",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -5098,43 +5098,43 @@
   {
     "id": "so-no-cut",
     "file": "test/load/lib/scenarios/sqs-outage.ts",
-    "old": "    await o.sqsProxy.setMode('drop');\n",
-    "new": "",
+    "old": "    });\n    await o.sqsProxy.setMode(\"drop\");\n    await holdsFor(async () => void (await read()), {",
+    "new": "    });\n    await holdsFor(async () => void (await read()), {",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "so-holds-not-cuts",
     "file": "test/load/lib/scenarios/sqs-outage.ts",
-    "old": "o.sqsProxy.setMode('drop');",
-    "new": "o.sqsProxy.setMode('blackhole');",
+    "old": "    await o.sqsProxy.setMode(\"drop\");",
+    "new": "    await o.sqsProxy.setMode(\"blackhole\");",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "so-never-restored",
     "file": "test/load/lib/scenarios/sqs-outage.ts",
-    "old": "  } finally {\n    await o.sqsProxy.setMode('forward');\n  }",
+    "old": "  } finally {\n    await o.sqsProxy.setMode(\"forward\");\n  }",
     "new": "  } finally {\n  }",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "so-restored-only-when_all_goes_well",
     "file": "test/load/lib/scenarios/sqs-outage.ts",
-    "old": "  } finally {\n    await o.sqsProxy.setMode('forward');\n  }\n",
-    "new": "  } finally {\n  }\n  await o.sqsProxy.setMode('forward');\n",
+    "old": "    await o.sqsProxy.setMode(\"forward\");\n  }",
+    "new": "  }\n  await o.sqsProxy.setMode(\"forward\");",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "so-half-cut",
     "file": "test/load/lib/scenarios/sqs-outage.ts",
-    "old": "{ durationMs: o.cutMs, intervalMs: pollMs }",
-    "new": "{ durationMs: o.cutMs / 2, intervalMs: pollMs }",
+    "old": "      durationMs: o.cutMs,",
+    "new": "      durationMs: o.cutMs / 2,",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "so-no-lead-in",
     "file": "test/load/lib/scenarios/sqs-outage.ts",
-    "old": "{ durationMs: o.cutAfterMs ?? 0, intervalMs: pollMs }",
-    "new": "{ durationMs: 0, intervalMs: pollMs }",
+    "old": "      durationMs: o.cutAfterMs ?? 0,",
+    "new": "      durationMs: 0,",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
@@ -5168,8 +5168,8 @@
   {
     "id": "so-recovery-from-zero",
     "file": "test/load/lib/scenarios/sqs-outage.ts",
-    "old": "since: performance.now(), pollMs, timeoutMs: o.recoveryTimeoutMs ?? 120_000",
-    "new": "since: 0, pollMs, timeoutMs: o.recoveryTimeoutMs ?? 120_000",
+    "old": "    since: performance.now(),",
+    "new": "    since: 0,",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
@@ -5196,36 +5196,36 @@
   {
     "id": "pg-no-pause",
     "file": "test/load/lib/scenarios/pg-pause.ts",
-    "old": "  await o.pgProxy.setMode('blackhole'); // paused, not down: accepted and never answered\n",
-    "new": "",
+    "old": "  await Bun.sleep(o.pauseAfterMs ?? 0);\n  await o.pgProxy.setMode(\"blackhole\"); // paused, not down: accepted and never answered\n  await Bun.sleep(o.pauseMs);",
+    "new": "  await Bun.sleep(o.pauseAfterMs ?? 0);\n  await Bun.sleep(o.pauseMs);",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "pg-down-not-paused",
     "file": "test/load/lib/scenarios/pg-pause.ts",
-    "old": "o.pgProxy.setMode('blackhole');",
-    "new": "o.pgProxy.setMode('drop');",
+    "old": "  await o.pgProxy.setMode(\"blackhole\"); // paused, not down: accepted and never answered",
+    "new": "  await o.pgProxy.setMode(\"drop\"); // paused, not down: accepted and never answered",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "pg-never-restored",
     "file": "test/load/lib/scenarios/pg-pause.ts",
-    "old": "  await o.pgProxy.setMode('forward');\n",
-    "new": "",
+    "old": "  await Bun.sleep(o.pauseMs);\n  await o.pgProxy.setMode(\"forward\");\n  const recoveryMs = await timeUntil(o.ready, {",
+    "new": "  await Bun.sleep(o.pauseMs);\n  const recoveryMs = await timeUntil(o.ready, {",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "so-cut-not-awaited",
     "file": "test/load/lib/scenarios/sqs-outage.ts",
-    "old": "    await o.sqsProxy.setMode('forward');\n  }",
-    "new": "    void o.sqsProxy.setMode('forward');\n  }",
+    "old": "    await o.sqsProxy.setMode(\"forward\");",
+    "new": "    void o.sqsProxy.setMode(\"forward\");",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "pg-pause-not-awaited",
     "file": "test/load/lib/scenarios/pg-pause.ts",
-    "old": "  await o.pgProxy.setMode('blackhole');",
-    "new": "  void o.pgProxy.setMode('blackhole');",
+    "old": "  await o.pgProxy.setMode(\"blackhole\"); // paused, not down: accepted and never answered",
+    "new": "  void o.pgProxy.setMode(\"blackhole\"); // paused, not down: accepted and never answered",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
@@ -5259,8 +5259,8 @@
   {
     "id": "pg-recovery-from-zero",
     "file": "test/load/lib/scenarios/pg-pause.ts",
-    "old": "since: performance.now(), pollMs: o.pollMs ?? 250",
-    "new": "since: 0, pollMs: o.pollMs ?? 250",
+    "old": "    since: performance.now(),",
+    "new": "    since: 0,",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
@@ -5280,15 +5280,15 @@
   {
     "id": "ol-lag-is-the-last",
     "file": "test/load/lib/scenarios/outbox-lag.ts",
-    "old": "maxLagS: series.max('outbox_lag_seconds'),",
-    "new": "maxLagS: series.last('outbox_lag_seconds'),",
+    "old": "    maxLagS: series.max(\"outbox_lag_seconds\"),",
+    "new": "    maxLagS: series.last(\"outbox_lag_seconds\"),",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "ol-silence-is-drained",
     "file": "test/load/lib/scenarios/outbox-lag.ts",
-    "old": "while (series.last('outbox_pending_total') !== 0 &&",
-    "new": "while (series.last('outbox_pending_total') > 0 &&",
+    "old": "    series.last(\"outbox_pending_total\") !== 0 &&",
+    "new": "    series.last(\"outbox_pending_total\") > 0 &&",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
@@ -5301,29 +5301,29 @@
   {
     "id": "ol-drain-from-zero",
     "file": "test/load/lib/scenarios/outbox-lag.ts",
-    "old": "? performance.now() - started : Number.NaN;",
-    "new": "? performance.now() : Number.NaN;",
+    "old": "    series.last(\"outbox_pending_total\") === 0\n      ? performance.now() - started\n      : Number.NaN;",
+    "new": "    series.last(\"outbox_pending_total\") === 0 ? performance.now() : Number.NaN;",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "ol-published-in-total",
     "file": "test/load/lib/scenarios/outbox-lag.ts",
-    "old": "(series.last('outbox_published_total') - publishedBefore)",
-    "new": "(series.last('outbox_published_total'))",
+    "old": "    eventsPerSec:\n      (series.last(\"outbox_published_total\") - publishedBefore) /\n      (drainMs / 1000), // what was published since the call, over the time it took",
+    "new": "    eventsPerSec: series.last(\"outbox_published_total\") / (drainMs / 1000), // what was published since the call, over the time it took",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "ol-published-before-zero",
     "file": "test/load/lib/scenarios/outbox-lag.ts",
-    "old": "const publishedBefore = series.last('outbox_published_total');",
-    "new": "const publishedBefore = 0;",
+    "old": "  const publishedBefore = series.last(\"outbox_published_total\");",
+    "new": "  const publishedBefore = 0;",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "ol-always-drained",
     "file": "test/load/lib/scenarios/outbox-lag.ts",
-    "old": "const drainMs = series.last('outbox_pending_total') === 0 ? performance.now() - started : Number.NaN;",
-    "new": "const drainMs = performance.now() - started;",
+    "old": "  const drainMs =\n    series.last(\"outbox_pending_total\") === 0\n      ? performance.now() - started\n      : Number.NaN;",
+    "new": "  const drainMs = performance.now() - started;",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
@@ -5371,22 +5371,22 @@
   {
     "id": "sp-no-wallets-ok",
     "file": "test/load/lib/scenarios/sqs-path.ts",
-    "old": "if (wallets.length === 0) throw",
-    "new": "if (false) throw",
+    "old": "  if (wallets.length === 0)",
+    "new": "  if (false)",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "sp-win-first",
     "file": "test/load/lib/scenarios/sqs-path.ts",
-    "old": "['BET', 'WIN'] as const",
-    "new": "['WIN', 'BET'] as const",
+    "old": "    for (const kind of [\"BET\", \"WIN\"] as const) {",
+    "new": "    for (const kind of [\"WIN\", \"BET\"] as const) {",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
     "id": "sp-big-amount",
     "file": "test/load/lib/scenarios/sqs-path.ts",
-    "old": "amount: '1.00', externalId: `l5-${runId}",
-    "new": "amount: '5.00', externalId: `l5-${runId}",
+    "old": "            amount: \"1.00\",",
+    "new": "            amount: \"5.00\",",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
@@ -5413,8 +5413,8 @@
   {
     "id": "sp-rows-of-any-run",
     "file": "test/load/lib/scenarios/sqs-path.ts",
-    "old": "where provider_id = $1 and external_transaction_id = any($2::text[])', [providerId, externalIds]",
-    "new": "where provider_id = $1 and $2::text[] is not null', [providerId, externalIds]",
+    "old": "      \"select count(*)::int as n from wager_transactions where provider_id = $1 and external_transaction_id = any($2::text[])\",",
+    "new": "      \"select count(*)::int as n from wager_transactions where provider_id = $1 and $2::text[] is not null\",",
     "tests": ["test/load/lib/scenarios/infra-scenarios.test.ts"]
   },
   {
@@ -5455,8 +5455,8 @@
   {
     "id": "sc-no-turns",
     "file": "test/load/lib/scrape.ts",
-    "old": "const turn = (this.turns.get(url) ?? Promise.resolve()).then(() => this.scrape(url));",
-    "new": "const turn = this.scrape(url);",
+    "old": "    const turn = (this.turns.get(url) ?? Promise.resolve()).then(() =>\n      this.scrape(url),\n    );",
+    "new": "    const turn = this.scrape(url);",
     "tests": ["test/load/lib/scrape.test.ts"]
   },
   {
@@ -5490,15 +5490,15 @@
   {
     "id": "rep-num-digits",
     "file": "test/load/lib/report.ts",
-    "old": "(Number.isFinite(x) ? x.toFixed(digits) : 'n/a')",
-    "new": "(Number.isFinite(x) ? x.toFixed(0) : 'n/a')",
+    "old": "  Number.isFinite(x) ? x.toFixed(digits) : \"n/a\";",
+    "new": "  Number.isFinite(x) ? x.toFixed(0) : \"n/a\";",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-num-nan",
     "file": "test/load/lib/report.ts",
-    "old": "x.toFixed(digits) : 'n/a')",
-    "new": "x.toFixed(digits) : '0')",
+    "old": "  Number.isFinite(x) ? x.toFixed(digits) : \"n/a\";",
+    "new": "  Number.isFinite(x) ? x.toFixed(digits) : \"0\";",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5518,22 +5518,22 @@
   {
     "id": "rep-unit-nan",
     "file": "test/load/lib/report.ts",
-    "old": "${unit}` : 'n/a');",
-    "new": "${unit}` : '0');",
+    "old": "  Number.isFinite(x) ? `${x.toFixed(digits)} ${unit}` : \"n/a\";",
+    "new": "  Number.isFinite(x) ? `${x.toFixed(digits)} ${unit}` : \"0\";",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-seconds-in-ms",
     "file": "test/load/lib/report.ts",
-    "old": "withUnit(ms / 1000, 's')",
-    "new": "withUnit(ms, 's')",
+    "old": "const seconds = (ms: number) => withUnit(ms / 1000, \"s\");",
+    "new": "const seconds = (ms: number) => withUnit(ms, \"s\");",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-count-nan",
     "file": "test/load/lib/report.ts",
-    "old": "String(Math.round(x)) : 'n/a')",
-    "new": "String(Math.round(x)) : '0')",
+    "old": "const count = (x: number) =>\n  Number.isFinite(x) ? String(Math.round(x)) : \"n/a\";",
+    "new": "const count = (x: number) => (Number.isFinite(x) ? String(Math.round(x)) : \"0\");",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5553,36 +5553,36 @@
   {
     "id": "rep-percent-nan",
     "file": "test/load/lib/report.ts",
-    "old": "`${(x * 100).toFixed(2)}%` : 'n/a')",
-    "new": "`${(x * 100).toFixed(2)}%` : '0%')",
+    "old": "  Number.isFinite(x) ? `${(x * 100).toFixed(2)}%` : \"n/a\";",
+    "new": "  Number.isFinite(x) ? `${(x * 100).toFixed(2)}%` : \"0%\";",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-cell-newline",
     "file": "test/load/lib/report.ts",
-    "old": ".replace(/\\s*\\n\\s*/g, ' ')",
-    "new": "",
+    "old": "const cell = (x: string | number) =>\n  String(x)\n    .replace(/\\s*\\n\\s*/g, \" \")\n    .replace(/\\|/g, \"\\\\|\");",
+    "new": "const cell = (x: string | number) => String(x).replace(/\\|/g, \"\\\\|\");",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-cell-pipe",
     "file": "test/load/lib/report.ts",
-    "old": ".replace(/\\|/g, '\\\\|')",
-    "new": "",
+    "old": "const cell = (x: string | number) =>\n  String(x)\n    .replace(/\\s*\\n\\s*/g, \" \")\n    .replace(/\\|/g, \"\\\\|\");",
+    "new": "const cell = (x: string | number) => String(x).replace(/\\s*\\n\\s*/g, \" \");",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-table-separator",
     "file": "test/load/lib/report.ts",
-    "old": "header.map(() => '---').join('|')",
-    "new": "header.map(() => '--').join('|')",
+    "old": "    `|${header.map(() => \"---\").join(\"|\")}|`,",
+    "new": "    `|${header.map(() => \"--\").join(\"|\")}|`,",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-plural",
     "file": "test/load/lib/report.ts",
-    "old": "n === 1 ? 'divergência' : 'divergências'",
-    "new": "n === 1 ? 'divergências' : 'divergências'",
+    "old": "  `${n} ${n === 1 ? \"divergência\" : \"divergências\"}`;",
+    "new": "  `${n} ${n === 1 ? \"divergências\" : \"divergências\"}`;",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5602,29 +5602,29 @@
   {
     "id": "rep-fsync",
     "file": "test/load/lib/report.ts",
-    "old": "['fsync', env.postgres.fsync]",
-    "new": "['fsync', env.postgres.synchronousCommit]",
+    "old": "    [\"fsync\", env.postgres.fsync],",
+    "new": "    [\"fsync\", env.postgres.synchronousCommit],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-commit-setting",
     "file": "test/load/lib/report.ts",
-    "old": "['synchronous_commit', env.postgres.synchronousCommit]",
-    "new": "['synchronous_commit', env.postgres.fsync]",
+    "old": "    [\"synchronous_commit\", env.postgres.synchronousCommit],",
+    "new": "    [\"synchronous_commit\", env.postgres.fsync],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-buffers",
     "file": "test/load/lib/report.ts",
-    "old": "['shared_buffers', env.postgres.sharedBuffers]",
-    "new": "['shared_buffers', env.postgres.maxConnections]",
+    "old": "    [\"shared_buffers\", env.postgres.sharedBuffers],",
+    "new": "    [\"shared_buffers\", env.postgres.maxConnections],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-connections",
     "file": "test/load/lib/report.ts",
-    "old": "['max_connections', env.postgres.maxConnections]",
-    "new": "['max_connections', env.postgres.sharedBuffers]",
+    "old": "    [\"max_connections\", env.postgres.maxConnections],",
+    "new": "    [\"max_connections\", env.postgres.sharedBuffers],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5637,8 +5637,8 @@
   {
     "id": "rep-dirty",
     "file": "test/load/lib/report.ts",
-    "old": "env.git.dirty ? `${env.git.sha} (árvore modificada: o commit sozinho não reproduz a execução)` : env.git.sha",
-    "new": "env.git.sha",
+    "old": "    [\n      \"Commit\",\n      env.git.dirty\n        ? `${env.git.sha} (árvore modificada: o commit sozinho não reproduz a execução)`\n        : env.git.sha,\n    ],",
+    "new": "    [\"Commit\", env.git.sha],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5651,8 +5651,8 @@
   {
     "id": "rep-loop-swapped",
     "file": "test/load/lib/report.ts",
-    "old": "p.mode === 'open' ? 'aberto' : 'fechado'",
-    "new": "p.mode === 'open' ? 'fechado' : 'aberto'",
+    "old": "  const loop = `${p.mode === \"open\" ? \"aberto\" : \"fechado\"}, ${p.params}`;",
+    "new": "  const loop = `${p.mode === \"open\" ? \"fechado\" : \"aberto\"}, ${p.params}`;",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5672,99 +5672,99 @@
   {
     "id": "rep-requests",
     "file": "test/load/lib/report.ts",
-    "old": "['Requisições no regime', count(p.requests)]",
-    "new": "['Requisições no regime', count(p.byKind.ok)]",
+    "old": "        [\"Requisições no regime\", count(p.requests)],",
+    "new": "        [\"Requisições no regime\", count(p.byKind.ok)],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-throughput",
     "file": "test/load/lib/report.ts",
-    "old": "['Vazão (ok)', withUnit(p.throughputOk, 'req/s')]",
-    "new": "['Vazão (ok)', withUnit(p.requests, 'req/s')]",
+    "old": "        [\"Vazão (ok)\", withUnit(p.throughputOk, \"req/s\")],",
+    "new": "        [\"Vazão (ok)\", withUnit(p.requests, \"req/s\")],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-p50",
     "file": "test/load/lib/report.ts",
-    "old": "['p50', withUnit(p.p50, 'ms')]",
-    "new": "['p50', withUnit(p.p95, 'ms')]",
+    "old": "        [\"p50\", withUnit(p.p50, \"ms\")],",
+    "new": "        [\"p50\", withUnit(p.p95, \"ms\")],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-p95",
     "file": "test/load/lib/report.ts",
-    "old": "['p95', withUnit(p.p95, 'ms')]",
-    "new": "['p95', withUnit(p.p99, 'ms')]",
+    "old": "        [\"p95\", withUnit(p.p95, \"ms\")],",
+    "new": "        [\"p95\", withUnit(p.p99, \"ms\")],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-p99",
     "file": "test/load/lib/report.ts",
-    "old": "['p99', withUnit(p.p99, 'ms')]",
-    "new": "['p99', withUnit(p.p999, 'ms')]",
+    "old": "        [\"p99\", withUnit(p.p99, \"ms\")],",
+    "new": "        [\"p99\", withUnit(p.p999, \"ms\")],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-p999",
     "file": "test/load/lib/report.ts",
-    "old": "['p99.9', withUnit(p.p999, 'ms')]",
-    "new": "['p99.9', withUnit(p.max, 'ms')]",
+    "old": "        [\"p99.9\", withUnit(p.p999, \"ms\")],",
+    "new": "        [\"p99.9\", withUnit(p.max, \"ms\")],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-max",
     "file": "test/load/lib/report.ts",
-    "old": "['máximo', withUnit(p.max, 'ms')]",
-    "new": "['máximo', withUnit(p.p999, 'ms')]",
+    "old": "        [\"máximo\", withUnit(p.max, \"ms\")],",
+    "new": "        [\"máximo\", withUnit(p.p999, \"ms\")],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-error-rate",
     "file": "test/load/lib/report.ts",
-    "old": "['Taxa de erro', percent(p.errorRate)]",
-    "new": "['Taxa de erro', percent(0)]",
+    "old": "        [\"Taxa de erro\", percent(p.errorRate)],",
+    "new": "        [\"Taxa de erro\", percent(0)],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-503",
     "file": "test/load/lib/report.ts",
-    "old": "['503 (contrapressão)', count(p.byKind.backpressure)]",
-    "new": "['503 (contrapressão)', count(p.byKind.business)]",
+    "old": "        [\"503 (contrapressão)\", count(p.byKind.backpressure)],",
+    "new": "        [\"503 (contrapressão)\", count(p.byKind.business)],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-422",
     "file": "test/load/lib/report.ts",
-    "old": "['422 (negócio)', count(p.byKind.business)]",
-    "new": "['422 (negócio)', count(p.byKind.conflict)]",
+    "old": "        [\"422 (negócio)\", count(p.byKind.business)],",
+    "new": "        [\"422 (negócio)\", count(p.byKind.conflict)],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-409",
     "file": "test/load/lib/report.ts",
-    "old": "['409 (conflito esperado)', count(p.byKind.conflict)]",
-    "new": "['409 (conflito esperado)', count(p.byKind.error)]",
+    "old": "        [\"409 (conflito esperado)\", count(p.byKind.conflict)],",
+    "new": "        [\"409 (conflito esperado)\", count(p.byKind.error)],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-lock",
     "file": "test/load/lib/report.ts",
-    "old": "['Conflitos de lock', count(p.server.lockConflicts)]",
-    "new": "['Conflitos de lock', count(p.server.maxOutboxLagS)]",
+    "old": "        [\"Conflitos de lock\", count(p.server.lockConflicts)],",
+    "new": "        [\"Conflitos de lock\", count(p.server.maxOutboxLagS)],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-lag",
     "file": "test/load/lib/report.ts",
-    "old": "['Lag máximo da outbox', withUnit(p.server.maxOutboxLagS, 's')]",
-    "new": "['Lag máximo da outbox', withUnit(p.server.lockConflicts, 's')]",
+    "old": "        [\"Lag máximo da outbox\", withUnit(p.server.maxOutboxLagS, \"s\")],",
+    "new": "        [\"Lag máximo da outbox\", withUnit(p.server.lockConflicts, \"s\")],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-no-heading",
     "file": "test/load/lib/report.ts",
-    "old": "...(o.heading ? [`### ${p.name}`, ''] : []),",
-    "new": "...[],",
+    "old": "    ...(o.heading ? [`### ${p.name}`, \"\"] : []),",
+    "new": "    ...[],",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5805,15 +5805,15 @@
   {
     "id": "rep-no-wallet-blank",
     "file": "test/load/lib/report.ts",
-    "old": "d.walletId ?? ''",
-    "new": "d.walletId ?? '-'",
+    "old": "      shown.map((d) => [d.rule, d.walletId ?? \"\", d.detail]),",
+    "new": "      shown.map((d) => [d.rule, d.walletId ?? \"-\", d.detail]),",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-recovery-text",
     "file": "test/load/lib/report.ts",
-    "old": "'não se recuperou no tempo limite'",
-    "new": "'n/a'",
+    "old": "const recovery = (ms: number) =>\n  Number.isFinite(ms) ? seconds(ms) : \"não se recuperou no tempo limite\";",
+    "new": "const recovery = (ms: number) => (Number.isFinite(ms) ? seconds(ms) : \"n/a\");",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5833,22 +5833,22 @@
   {
     "id": "rep-not-drained",
     "file": "test/load/lib/report.ts",
-    "old": "'não drenaram no tempo limite'",
-    "new": "'n/a'",
+    "old": "      : \"não drenaram no tempo limite\";",
+    "new": "      : \"n/a\";",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-rate",
     "file": "test/load/lib/report.ts",
-    "old": "withUnit(i.sqsPath.msgPerSec, 'mensagens por segundo')",
-    "new": "withUnit(i.sqsPath.drainMs, 'mensagens por segundo')",
+    "old": "      `### L-5 caminho SQS\\n\\n${i.sqsPath.messages} mensagens na fila de comandos: ${drained}, ${withUnit(i.sqsPath.msgPerSec, \"mensagens por segundo\")}. DLQ: ${i.sqsPath.dlq}. O tempo vai do primeiro envio até cada mensagem ter efeito ou estar na DLQ.`,",
+    "new": "      `### L-5 caminho SQS\\n\\n${i.sqsPath.messages} mensagens na fila de comandos: ${drained}, ${withUnit(i.sqsPath.drainMs, \"mensagens por segundo\")}. DLQ: ${i.sqsPath.dlq}. O tempo vai do primeiro envio até cada mensagem ter efeito ou estar na DLQ.`,",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-outbox-row",
     "file": "test/load/lib/report.ts",
-    "old": "[o.publishers, withUnit(o.maxLagS, 's'), Number.isFinite(o.drainMs) ? seconds(o.drainMs) : 'não drenou', num(o.eventsPerSec)]",
-    "new": "[o.publishers, withUnit(o.maxLagS, 's'), Number.isFinite(o.drainMs) ? seconds(o.drainMs) : 'n/a', num(o.eventsPerSec)]",
+    "old": "            Number.isFinite(o.drainMs) ? seconds(o.drainMs) : \"não drenou\",",
+    "new": "            Number.isFinite(o.drainMs) ? seconds(o.drainMs) : \"n/a\",",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5889,36 +5889,36 @@
   {
     "id": "rep-not-run",
     "file": "test/load/lib/report.ts",
-    "old": "notRun.push('- L-6: não executado neste perfil.')",
-    "new": "notRun.push('- L-6: executado.')",
+    "old": "  } else notRun.push(\"- L-6: não executado neste perfil.\");",
+    "new": "  } else notRun.push(\"- L-6: executado.\");",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-verdict-flag",
     "file": "test/load/lib/report.ts",
-    "old": "r.ok && reasons.length === 0 ?",
-    "new": "reasons.length === 0 ?",
+    "old": "  return r.ok && reasons.length === 0",
+    "new": "  return reasons.length === 0",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-verdict-data",
     "file": "test/load/lib/report.ts",
-    "old": "r.ok && reasons.length === 0 ?",
-    "new": "r.ok ?",
+    "old": "  return r.ok && reasons.length === 0",
+    "new": "  return r.ok",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-verdict-fallback",
     "file": "test/load/lib/report.ts",
-    "old": "reasons.join('; ') || 'o resultado foi marcado como inválido'",
-    "new": "reasons.join('; ')",
+    "old": "    : `execução **INVÁLIDA**: ${reasons.join(\"; \") || \"o resultado foi marcado como inválido\"}. Não use os números.`;",
+    "new": "    : `execução **INVÁLIDA**: ${reasons.join(\"; \")}. Não use os números.`;",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
     "id": "rep-verdict-separator",
     "file": "test/load/lib/report.ts",
-    "old": "reasons.join('; ')",
-    "new": "reasons.join(', ')",
+    "old": "    : `execução **INVÁLIDA**: ${reasons.join(\"; \") || \"o resultado foi marcado como inválido\"}. Não use os números.`;",
+    "new": "    : `execução **INVÁLIDA**: ${reasons.join(\", \") || \"o resultado foi marcado como inválido\"}. Não use os números.`;",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5931,8 +5931,8 @@
   {
     "id": "rep-verdict-reconciliation",
     "file": "test/load/lib/report.ts",
-    "old": "if (!r.reconciliation.ok) reasons.push",
-    "new": "if (false) reasons.push",
+    "old": "  if (!r.reconciliation.ok)",
+    "new": "  if (false)",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5952,8 +5952,8 @@
   {
     "id": "rep-banner",
     "file": "test/load/lib/report.ts",
-    "old": "r.target === 'stub' ?",
-    "new": "r.target !== 'stub' ?",
+    "old": "    r.target === \"stub\"",
+    "new": "    r.target !== \"stub\"",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -5980,8 +5980,8 @@
   {
     "id": "rep-phases-joined",
     "file": "test/load/lib/report.ts",
-    "old": "r.phases.map((p) => phaseTable(p)).join('\\n\\n')",
-    "new": "r.phases.map((p) => phaseTable(p)).join('\\n')",
+    "old": "    PHASES: r.phases.map((p) => phaseTable(p)).join(\"\\n\\n\"),",
+    "new": "    PHASES: r.phases.map((p) => phaseTable(p)).join(\"\\n\"),",
     "tests": ["test/load/lib/report.test.ts"]
   },
   {
@@ -6155,50 +6155,50 @@
   {
     "id": "rl-dashdash",
     "file": "test/load/run-load.ts",
-    "old": "argv.filter((a) => a !== '--')",
-    "new": "argv",
+    "old": "  const args = argv.filter((a) => a !== \"--\"); // `bun run test:load -- --profile smoke` hands the -- on",
+    "new": "  const args = argv; // `bun run test:load -- --profile smoke` hands the -- on",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-flag-as-value",
     "file": "test/load/run-load.ts",
-    "old": "v === undefined || v.startsWith('--')",
-    "new": "v === undefined",
+    "old": "    if (v === undefined || v.startsWith(\"--\"))\n      throw new Error(`${args[i]} needs a value`);",
+    "new": "    if (v === undefined) throw new Error(`${args[i]} needs a value`);",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-profile-check",
     "file": "test/load/run-load.ts",
-    "old": "v !== 'smoke' && v !== 'full'",
-    "new": "false",
+    "old": "        if (v !== \"smoke\" && v !== \"full\")\n          throw new Error(`profile must be smoke or full, got \"${v}\"`);",
+    "new": "        if (false) throw new Error(`profile must be smoke or full, got \"${v}\"`);",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-default-profile",
     "file": "test/load/run-load.ts",
-    "old": "profile: 'full', outPath",
-    "new": "profile: 'smoke', outPath",
+    "old": "    profile: \"full\",",
+    "new": "    profile: \"smoke\",",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-default-out",
     "file": "test/load/run-load.ts",
-    "old": "outPath: 'docs/LOAD-TEST.md', resultsDir",
-    "new": "outPath: 'LOAD-TEST.md', resultsDir",
+    "old": "    outPath: \"docs/LOAD-TEST.md\",",
+    "new": "    outPath: \"LOAD-TEST.md\",",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-default-results",
     "file": "test/load/run-load.ts",
-    "old": "resultsDir: 'load-results', stub: false",
-    "new": "resultsDir: 'results', stub: false",
+    "old": "    resultsDir: \"load-results\",",
+    "new": "    resultsDir: \"results\",",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-url-slash",
     "file": "test/load/run-load.ts",
-    "old": "u.replace(/\\/$/, '')",
-    "new": "u",
+    "old": "            return u.replace(/\\/$/, \"\");",
+    "new": "            return u;",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
@@ -6260,8 +6260,8 @@
   {
     "id": "rl-share-unknown",
     "file": "test/load/run-load.ts",
-    "old": "Math.floor(share * saturation)) : 1 }",
-    "new": "Math.floor(share * saturation)) : 0 }",
+    "old": "      : 1,",
+    "new": "      : 0,",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
@@ -6281,8 +6281,8 @@
   {
     "id": "rl-closed-32",
     "file": "test/load/run-load.ts",
-    "old": "fechado 32', scenario: () => manyWallets(), load: closed(32)",
-    "new": "fechado 32', scenario: () => manyWallets(), load: closed(16)",
+    "old": "      load: closed(32),",
+    "new": "      load: closed(16),",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
@@ -6309,15 +6309,15 @@
   {
     "id": "rl-burst-50-full",
     "file": "test/load/run-load.ts",
-    "old": "scenario: () => duplicateBurst({ burst: 50, hotKey: false }), load: closed(24)",
-    "new": "scenario: () => duplicateBurst({ burst: 200, hotKey: false }), load: closed(24)",
+    "old": "      name: \"L-3 rajada de 50 em várias chaves\",\n      scenario: () => duplicateBurst({ burst: 50, hotKey: false }),\n      load: closed(24),",
+    "new": "      name: \"L-3 rajada de 50 em várias chaves\",\n      scenario: () => duplicateBurst({ burst: 200, hotKey: false }),\n      load: closed(24),",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-saturation-flag",
     "file": "test/load/run-load.ts",
-    "old": "load: closed(128), timing, measuresSaturation: true }",
-    "new": "load: closed(128), timing }",
+    "old": "      load: closed(128),\n      timing,\n      measuresSaturation: true,\n    },\n    {",
+    "new": "      load: closed(128),\n      timing,\n    },\n    {",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
@@ -6337,15 +6337,15 @@
   {
     "id": "rl-params-mode",
     "file": "test/load/run-load.ts",
-    "old": "load.mode === 'closed' ?",
-    "new": "load.mode === 'open' ?",
+    "old": "  load.mode === \"closed\"",
+    "new": "  load.mode === \"open\"",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-valid-and",
     "file": "test/load/run-load.ts",
-    "old": "reconciliation.ok && phases.every",
-    "new": "reconciliation.ok || phases.every",
+    "old": "  reconciliation.ok &&\n  phases.every((p) => p.errorRate === 0) &&\n  stalledMs < STALL_LIMIT_MS;",
+    "new": "  reconciliation.ok ||\n  (phases.every((p) => p.errorRate === 0) && stalledMs < STALL_LIMIT_MS);",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
@@ -6358,8 +6358,8 @@
   {
     "id": "rl-saturation-max",
     "file": "test/load/run-load.ts",
-    "old": "return Math.max(...(keptUp.length > 0 ? keptUp : measured).map((m) => m.throughputOk));",
-    "new": "return Math.min(...(keptUp.length > 0 ? keptUp : measured).map((m) => m.throughputOk));",
+    "old": "  return Math.max(",
+    "new": "  return Math.min(",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
@@ -6386,15 +6386,15 @@
   {
     "id": "rl-server-delta",
     "file": "test/load/run-load.ts",
-    "old": "after.last('wallet_lock_timeouts_total') - before.last('wallet_lock_timeouts_total')",
-    "new": "after.last('wallet_lock_timeouts_total') + before.last('wallet_lock_timeouts_total')",
+    "old": "    after.last(\"wallet_lock_timeouts_total\") -",
+    "new": "    after.last(\"wallet_lock_timeouts_total\") +",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
     "id": "rl-server-lag",
     "file": "test/load/run-load.ts",
-    "old": "maxOutboxLagS: after.max('outbox_lag_seconds')",
-    "new": "maxOutboxLagS: after.last('outbox_lag_seconds')",
+    "old": "  maxOutboxLagS: after.max(\"outbox_lag_seconds\"),",
+    "new": "  maxOutboxLagS: after.last(\"outbox_lag_seconds\"),",
     "tests": ["test/load/run-load.test.ts"]
   },
   {
@@ -6456,15 +6456,15 @@
   {
     "id": "rl-method-rate",
     "file": "test/load/run-load.ts",
-    "old": "'A taxa do laço aberto é fixa em 100 req/s: o perfil smoke não procura a saturação.'",
-    "new": "'A taxa do laço aberto é fixa.'",
+    "old": "          ? \"A taxa do laço aberto é fixa em 100 req/s: o perfil smoke não procura a saturação.\"",
+    "new": "          ? \"A taxa do laço aberto é fixa.\"",
     "tests": ["test/load/run-load.smoke.test.ts"]
   },
   {
     "id": "rl-method-target",
     "file": "test/load/run-load.ts",
-    "old": "'o stub em memória (sem aplicação, Postgres ou SQS reais)'",
-    "new": "'um stub'",
+    "old": "        `Alvo: ${target.kind === \"stub\" ? \"o stub em memória (sem aplicação, Postgres ou SQS reais)\" : `a aplicação em ${target.baseUrls.join(\", \")}`}.`,",
+    "new": "        `Alvo: ${target.kind === \"stub\" ? \"um stub\" : `a aplicação em ${target.baseUrls.join(\", \")}`}.`,",
     "tests": ["test/load/run-load.smoke.test.ts"]
   },
   {
@@ -6498,8 +6498,8 @@
   {
     "id": "rl-json-name",
     "file": "test/load/run-load.ts",
-    "old": "`${startedAt.replace(/[:.]/g, '-')}-${cfg.profile}.json`",
-    "new": "`${startedAt}-${cfg.profile}.json`",
+    "old": "  join(\n    cfg.resultsDir,\n    `${startedAt.replace(/[:.]/g, \"-\")}-${cfg.profile}.json`,\n  );",
+    "new": "  join(cfg.resultsDir, `${startedAt}-${cfg.profile}.json`);",
     "tests": ["test/load/run-load.smoke.test.ts"]
   },
   {
@@ -6519,8 +6519,8 @@
   {
     "id": "rl-wallets-shared",
     "file": "test/load/run-load.ts",
-    "old": "const contextFor = (index: number) => ({ ...newContext(apis, SEED + index), ...record });",
-    "new": "const contextFor = (index: number) => ({ ...newContext(apis, SEED + index), outcomes: record.outcomes });",
+    "old": "      ...record,",
+    "new": "      outcomes: record.outcomes,",
     "tests": ["test/load/run-load.smoke.test.ts"]
   },
   {
@@ -6533,8 +6533,8 @@
   {
     "id": "stub-direction",
     "file": "test/load/stub-server.ts",
-    "old": "direction: effect > 0n ? 'CREDIT' : 'DEBIT',",
-    "new": "direction: effect > 0n ? 'DEBIT' : 'CREDIT',",
+    "old": "      direction: effect > 0n ? \"CREDIT\" : \"DEBIT\",",
+    "new": "      direction: effect > 0n ? \"DEBIT\" : \"CREDIT\",",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -6582,15 +6582,15 @@
   {
     "id": "stub-opening-before",
     "file": "test/load/stub-server.ts",
-    "old": "before: '0.00', after: text(balance), version: 1",
-    "new": "before: text(balance), after: text(balance), version: 1",
+    "old": "            before: \"0.00\",",
+    "new": "            before: text(balance),",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-opening-version",
     "file": "test/load/stub-server.ts",
-    "old": "before: '0.00', after: text(balance), version: 1",
-    "new": "before: '0.00', after: text(balance), version: 2",
+    "old": "            version: 1,",
+    "new": "            version: 2,",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -6603,15 +6603,15 @@
   {
     "id": "stub-opening-provider",
     "file": "test/load/stub-server.ts",
-    "old": "providerId: 'system', externalId: wallet.id",
-    "new": "providerId: 'opening', externalId: wallet.id",
+    "old": "            providerId: \"system\",",
+    "new": "            providerId: \"opening\",",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-opening-direction",
     "file": "test/load/stub-server.ts",
-    "old": "transactionId: opening, direction: 'CREDIT'",
-    "new": "transactionId: opening, direction: 'DEBIT'",
+    "old": "            direction: \"CREDIT\",",
+    "new": "            direction: \"DEBIT\",",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -6624,8 +6624,8 @@
   {
     "id": "stub-dup-below-zero",
     "file": "test/load/stub-server.ts",
-    "old": " && wallet.balance + effect >= 0n)",
-    "new": ")",
+    "old": "          ++effects === o.duplicateEffectAt &&\n          wallet.balance + effect >= 0n",
+    "new": "          ++effects === o.duplicateEffectAt",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -6645,57 +6645,57 @@
   {
     "id": "stub-dup-rejected",
     "file": "test/load/stub-server.ts",
-    "old": "key: `${key}-again`, status: 'PROCESSED',",
-    "new": "key: `${key}-again`, status: 'REJECTED',",
+    "old": "            key: `${key}-again`,\n            status: \"PROCESSED\",\n            resultBalance: text(wallet.balance),",
+    "new": "            key: `${key}-again`,\n            status: \"REJECTED\",\n            resultBalance: text(wallet.balance),",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-dup-balance",
     "file": "test/load/stub-server.ts",
-    "old": "status: 'PROCESSED', resultBalance: text(wallet.balance) });\n        }",
-    "new": "status: 'PROCESSED', resultBalance: null });\n        }",
+    "old": "            resultBalance: text(wallet.balance),",
+    "new": "            resultBalance: null,",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-dup-effects-count",
     "file": "test/load/stub-server.ts",
-    "old": "        applyEffect(wallet, effect, transactionId);\n        if (o.duplicateEffectAt",
-    "new": "        applyEffect(wallet, effect, transactionId);\n        effects++;\n        if (o.duplicateEffectAt",
+    "old": "        applyEffect(wallet, effect, transactionId);\n        if (",
+    "new": "        applyEffect(wallet, effect, transactionId);\n        effects++;\n        if (",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-reference-link",
     "file": "test/load/stub-server.ts",
-    "old": "referenceId: reference?.id ?? null, resultBalance: text(wallet.balance) }",
-    "new": "referenceId: null, resultBalance: text(wallet.balance) }",
+    "old": "        referenceId: reference?.id ?? null,",
+    "new": "        referenceId: null,",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-row-status",
     "file": "test/load/stub-server.ts",
-    "old": "Object.assign(row, { status: 'PROCESSED',",
-    "new": "Object.assign(row, { status: 'REJECTED',",
+    "old": "      Object.assign(row, {\n        status: \"PROCESSED\",\n        referenceId: reference?.id ?? null,",
+    "new": "      Object.assign(row, {\n        status: \"REJECTED\",\n        referenceId: reference?.id ?? null,",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-row-result-balance",
     "file": "test/load/stub-server.ts",
-    "old": "referenceId: reference?.id ?? null, resultBalance: text(wallet.balance) }",
-    "new": "referenceId: reference?.id ?? null, resultBalance: text(wallet.balance - 1n) }",
+    "old": "        referenceId: reference?.id ?? null,\n        resultBalance: text(wallet.balance),\n      });",
+    "new": "        referenceId: reference?.id ?? null,\n        resultBalance: text(wallet.balance - 1n),\n      });",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-row-failure-code",
     "file": "test/load/stub-server.ts",
-    "old": "failureCode: failureCode ?? null, referenceId: null, resultBalance: null };",
-    "new": "failureCode: null, referenceId: null, resultBalance: null };",
+    "old": "      failureCode: failureCode ?? null,",
+    "new": "      failureCode: null,",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
     "id": "stub-row-amount",
     "file": "test/load/stub-server.ts",
-    "old": "kind: b.kind, amount: text(amount), currency: b.money!.currency ?? wallet.currency, status: 'REJECTED'",
-    "new": "kind: b.kind, amount: text(0n), currency: b.money!.currency ?? wallet.currency, status: 'REJECTED'",
+    "old": "      amount: text(amount),",
+    "new": "      amount: text(0n),",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -6736,8 +6736,8 @@
   {
     "id": "stub-persist-wallet-balance",
     "file": "test/load/stub-server.ts",
-    "old": "          rows.map((r) => text(r.balance)),\n          rows.map((r) => r.version),",
-    "new": "          rows.map((r) => text(r.balance + 1n)),\n          rows.map((r) => r.version),",
+    "old": "            rows.map((r) => text(r.balance)),",
+    "new": "            rows.map((r) => text(r.balance + 1n)),",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {
@@ -6757,8 +6757,8 @@
   {
     "id": "stub-persist-entries-before",
     "file": "test/load/stub-server.ts",
-    "old": "rows.map((r) => r.before), rows.map((r) => r.after), rows.map((r) => r.version)]",
-    "new": "rows.map((r) => r.after), rows.map((r) => r.before), rows.map((r) => r.version)]",
+    "old": "            rows.map((r) => r.before),\n            rows.map((r) => r.after),",
+    "new": "            rows.map((r) => r.after),\n            rows.map((r) => r.before),",
     "tests": ["test/load/stub-server.test.ts"]
   },
   {

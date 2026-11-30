@@ -356,12 +356,14 @@ test("an instance that does not publish does not care about the lease of the out
 test("the reference of the environment (what the README shows) names every variable the configuration reads, once, and no other", () => {
   const source = readFileSync(new URL("./config.ts", import.meta.url), "utf8");
   const read = new Set(
-    [...source.matchAll(/(?:raw|integer)\(env, '([A-Z][A-Z0-9_]+)'/g)].map(
-      (m) => m[1]!,
-    ),
+    [
+      ...source.matchAll(
+        /(?:raw|integer)\(\s*env,\s*["']([A-Z][A-Z0-9_]+)["']/g,
+      ),
+    ].map((m) => m[1]!),
   );
   for (const [, name] of source.matchAll(
-    /^  \['\w+', '([A-Z][A-Z0-9_]+)', [0-9_]+, /gm,
+    /^  \[\s*["']\w+["'],\s*["']([A-Z][A-Z0-9_]+)["'],\s*[0-9_]+,/gm,
   ))
     read.add(name!);
   expect(read.size).toBeGreaterThan(40); // the scan found the reads: the 32 of the table and the ones read one by one

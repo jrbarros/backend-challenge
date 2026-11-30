@@ -74,7 +74,12 @@ const GUARDED: [string, string, string, string][] = [
 ];
 for (const [id, what, file, title] of GUARDED) {
   test(`${id} ${what}: guarded by ${file}`, () => {
-    expect(readFileSync(`${ROOT}${file}`, "utf8")).toContain(`('${title}`);
+    // the title opens a string of that file: which quote, and on which line, is the formatter's business
+    const source = readFileSync(`${ROOT}${file}`, "utf8");
+    const found = [`"${title}`, `'${title}`].some((opening) =>
+      source.includes(opening),
+    );
+    expect({ file, title, found }).toEqual({ file, title, found: true });
   });
 }
 
@@ -215,7 +220,9 @@ needs("schema")(
 test("every case from A-5.1 to A-5.10 has a test in this file", () => {
   const titled = new Set(
     [
-      ...readFileSync(import.meta.path, "utf8").matchAll(/['`]A-5\.(\d+)[' ]/g),
+      ...readFileSync(import.meta.path, "utf8").matchAll(
+        /["'`]A-5\.(\d+)["' ]/g,
+      ),
     ].map((m) => Number(m[1])),
   );
   expect([...titled].sort((a, b) => a - b)).toEqual([

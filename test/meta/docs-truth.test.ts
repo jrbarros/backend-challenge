@@ -52,14 +52,12 @@ test("the decision table of the architecture names code and a test for every dec
     architecture.indexOf("## Decisions"),
     architecture.indexOf("## ", architecture.indexOf("## Decisions") + 3),
   );
-  const rows = table
-    .split("\n")
-    .filter(
-      (line) =>
-        line.startsWith("| ") &&
-        !line.startsWith("| Decision") &&
-        !/^\|[\s:|-]+$/.test(line), // the row under the heading, however a formatter pads it
-    );
+  const rows = table.split("\n").filter(
+    (line) =>
+      line.startsWith("| ") &&
+      !line.startsWith("| Decision") &&
+      !/^\|[\s:|-]+$/.test(line), // the row under the heading, however a formatter pads it
+  );
   expect(rows.length).toBeGreaterThanOrEqual(20);
   for (const row of rows) {
     const [, , code, verify] = row.split("|");
