@@ -89,7 +89,7 @@ Every financial operation does the same things in the same order (`src/modules/w
 5. Queue only: the inbox row of the message. A message seen before with the same content is answered from what its request stored.
 6. The claim: `INSERT ... ON CONFLICT DO NOTHING` with no conflict target, so either unique index answers. No row inserted means someone holds the key or the external id: read again, under the lock, and classify.
 7. The decision, a pure function.
-8. The writes: the final state of the transaction, the ledger entry and the wallet when there is an effect, the events, and the wake-up of whoever waited for this transaction.
+8. The writes: the final state of the transaction, the ledger entry and the wallet when there is an effect, the events, and the wake-up of whoever waited for this transaction. On APPLY these are five independent data-modifying CTEs in one call, after the lock and claim, with each required affected-row count checked (record 0013).
 9. `COMMIT`, and only then the answer or the acknowledgement.
 
 **Why `FOR NO KEY UPDATE` and why first.** An `INSERT` of a row with a foreign key to the wallet takes `FOR KEY SHARE` on the wallet row. If two transactions insert first and lock after with `FOR UPDATE`, each holds a share that blocks the other's lock: a deadlock, on every pair of concurrent requests for one wallet. `test/integration/schema/lock-order.test.ts` reproduces it. Locking first removes it, and `FOR NO KEY UPDATE` does not conflict with `FOR KEY SHARE`, so it stays safe if the order is ever broken by mistake. A scan of the sources refuses a plain `FOR UPDATE` anywhere.

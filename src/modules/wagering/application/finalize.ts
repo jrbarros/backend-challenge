@@ -1,7 +1,9 @@
 // The write step that ends a transaction, shared by the main path (a request that has just been decided) and the worker (a pending row that was
 // decided later): the row to its final status, the ledger entry and the wallet for an APPLY (they move together, the schema checks it at COMMIT),
-// the events, and, last, the wake-up of whoever waits for this transaction to finish. Nothing here decides: the decision comes in.
+// the events and the rescheduling of whoever waits for this transaction. APPLY groups independent writes after the lock and claim.
+// Nothing here decides: the decision comes in.
 import type { Tx } from '../../../database/database';
+import { executeIndependentWrites } from '../../../database/sql-write';
 import { invariantViolation } from '../../../database/db-error';
 import type { RejectionCode } from '../../../shared/domain/failure-codes';
 import type { MoneyProps } from '../../../shared/domain/money';
@@ -41,15 +43,19 @@ export class Finalizer {
         const moved = decision.direction === 'DEBIT' ? wallet.debit(decision.amount, now) : wallet.credit(decision.amount, now);
         if (!moved.ok) throw invariantViolation(`the rule said APPLY and the wallet said ${moved.code}`);
         row.markProcessed(decision.referenceTransactionId, now);
-        await this.d.transactions.finalize(tx, row, { resultBalance: wallet.balance });
-        await this.d.ledger.insert(tx, WalletLedgerEntry.create({ id: this.d.ids.next(), walletId: wallet.id, transactionId: row.id, line: moved.line, createdAt: now }));
-        await this.d.wallets.updateBalance(tx, wallet, version);
-        await this.d.outbox.insertMany(tx, [
-          WagerTransactionProcessed.from(row, { balance: wallet.balance, walletVersion: wallet.version }, context()),
-          WalletBalanceChanged.from({ walletId: wallet.id, transactionId: row.id, line: moved.line }, context()),
+        // The wallet and the claimed row are already locked. Immediate FK targets exist, and wallet/ledger consistency is deferred to COMMIT.
+        // Exclude this row from the wake-up explicitly: sibling CTEs must never update the same row, including in the pending worker path.
+        await executeIndependentWrites(tx, [
+          this.d.transactions.finalizeStatement(row, { resultBalance: wallet.balance }),
+          this.d.ledger.insertStatement(WalletLedgerEntry.create({ id: this.d.ids.next(), walletId: wallet.id, transactionId: row.id, line: moved.line, createdAt: now })),
+          this.d.wallets.updateBalanceStatement(wallet, version),
+          this.d.outbox.insertManyStatement([
+            WagerTransactionProcessed.from(row, { balance: wallet.balance, walletVersion: wallet.version }, context()),
+            WalletBalanceChanged.from({ walletId: wallet.id, transactionId: row.id, line: moved.line }, context()),
+          ]),
+          this.d.pending.wakeDependentsStatement({ providerId: row.providerId, walletId: row.walletId, externalTransactionId: row.externalTransactionId, excludeTransactionId: row.id }),
         ]);
-        result = { status: 'PROCESSED', balance: wallet.balance.toJSON() };
-        break;
+        return { status: 'PROCESSED', balance: wallet.balance.toJSON() };
       }
       case 'NO_BALANCE_EFFECT': {
         row.markProcessed(decision.referenceTransactionId, now);

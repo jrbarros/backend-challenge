@@ -2,6 +2,7 @@
 // short lease in autocommit (the next look is pushed ahead, no column of its own), and then locks each row in a transaction of its own, after
 // the wallet, which is the order of the main path.
 import type { Database, Tx } from '../../../database/database';
+import { executeWrite, type SqlWrite } from '../../../database/sql-write';
 import { Money } from '../../../shared/domain/money';
 import type { WagerKind, WagerStatus } from '../domain/wager-transaction';
 
@@ -50,11 +51,16 @@ export class PendingRepository {
   // After a transaction became PROCESSED or REJECTED: the rows that wait for it are made due now, filtered by provider, wallet and the id the
   // provider gave it. It processes nothing: the worker does, in its own turn, under the lock of the wallet.
   async wakeDependents(tx: Tx, o: { providerId: string; walletId: string; externalTransactionId: string }): Promise<number> {
-    return tx.execute(
-      `update wager_transactions set next_attempt_at = now()
-        where status = 'PENDING_REFERENCE' and provider_id = ? and wallet_id = ? and reference_external_transaction_id = ? and next_attempt_at > now()`,
-      [o.providerId, o.walletId, o.externalTransactionId],
-    );
+    return executeWrite(tx, this.wakeDependentsStatement(o));
+  }
+
+  wakeDependentsStatement(o: { providerId: string; walletId: string; externalTransactionId: string; excludeTransactionId?: string }): SqlWrite {
+    return {
+      sql: `update wager_transactions set next_attempt_at = now()
+        where status = 'PENDING_REFERENCE' and provider_id = ? and wallet_id = ? and reference_external_transaction_id = ? and next_attempt_at > now()${o.excludeTransactionId ? ' and id <> ?' : ''}`,
+      params: [o.providerId, o.walletId, o.externalTransactionId, ...(o.excludeTransactionId ? [o.excludeTransactionId] : [])],
+      description: 'waking dependent transactions',
+    };
   }
 
   // (The driver of the ORM returns timestamps as text, so the ones read here are read as epoch milliseconds and made into Dates.)

@@ -16,5 +16,6 @@ One record per decision that would be expensive to rediscover: what forced it, w
 | [0010](0010-auth-port.md) | Authentication is a port and a guard that refuses nobody; no identity provider is built | accepted |
 | [0011](0011-outbox-calls-carry-several-wallets.md) | What the load test changed in the outbox: a time limit that is enforced, a claim whose plan is fixed and whose cost is bounded, calls that carry several wallets, a pause when nothing is taken, connections of its own | accepted |
 | [0012](0012-batched-writes-and-database-admission.md) | Events and publisher acknowledgements use grouped SQL writes; the main database pool has bounded admission | accepted |
+| [0013](0013-grouped-financial-finalization.md) | Balance-changing finalization groups five independent writes after the lock and claim, with affected-row checks | accepted |
 
 The design the records come from is `docs/DESIGN.md` (in Portuguese, written before the code), and `docs/ARCHITECTURE.md` is the summary of what was built, with the code and the test of each decision.

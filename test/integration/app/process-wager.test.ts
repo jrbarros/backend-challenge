@@ -6,6 +6,7 @@ import { OutboxRepository } from '../../../src/modules/messaging/infrastructure/
 import { CreateWallet } from '../../../src/modules/wallet/application/create-wallet';
 import { LedgerRepository } from '../../../src/modules/wallet/infrastructure/ledger.repository';
 import { WalletRepository } from '../../../src/modules/wallet/infrastructure/wallet.repository';
+import type { Wallet } from '../../../src/modules/wallet/domain/wallet';
 import { ProcessWagerTransaction, type SubmitResult } from '../../../src/modules/wagering/application/process-wager-transaction';
 import { WalletAdmission } from '../../../src/modules/wagering/application/wallet-admission';
 import { TransactionRepository } from '../../../src/modules/wagering/infrastructure/transaction.repository';
@@ -248,10 +249,39 @@ for (const table of ['outbox_messages', 'wallet_ledger_entries', 'wallets']) {
   });
 }
 
+// A trigger may silently suppress a write instead of raising SQLSTATE. Each grouped write must prove its expected effect before COMMIT.
+for (const table of ['wager_transactions', 'wallet_ledger_entries', 'wallets', 'outbox_messages']) {
+  needs('schema')(`grouped finalizer: a suppressed write to ${table} rolls back all effects and persists FAILED`, async () => {
+    const { owner } = await app();
+    const { useCase } = await build();
+    const w = await wallet('100.00');
+    const bet = command(w, 'BET', '10.00');
+    // For outbox, suppress just one of the two events: a partial insert is also an invariant violation.
+    const condition = table === 'outbox_messages' ? "if new.event_type <> 'WalletBalanceChanged' then return new; end if;" : '';
+    await owner.query(`create or replace function test_skip_write() returns trigger language plpgsql as $$ begin ${condition} return null; end $$`);
+    await owner.query(`create trigger test_skip_write before ${table === 'wager_transactions' || table === 'wallets' ? 'update' : 'insert'} on ${table} for each row execute function test_skip_write()`);
+    try {
+      const error = (await failure(useCase.execute(bet, CTX))) as AppError;
+      expect([error.code, error.status]).toEqual(['INTERNAL_INVARIANT_VIOLATION', 500]);
+    } finally {
+      await owner.query(`drop trigger test_skip_write on ${table}`);
+    }
+    expect(await balanceOf(w.id)).toEqual({ balance: '100.00', version: 1 });
+    expect(await entries(owner, w.id, 'DEBIT')).toHaveLength(0);
+    expect(await count('outbox_messages', 'aggregate_id', w.id)).toBe(1); // only the opening event
+    const [row] = await owner.query<{ status: string }>('select status from wager_transactions where wallet_id = $1 and external_transaction_id = $2', [w.id, bet.externalTransactionId]);
+    expect(row?.status).toBe('FAILED');
+    await assertWalletConsistent(owner, w.id);
+  });
+}
+
 needs('schema')('a bug of ours that the schema catches (the wallet is not updated) ends as FAILED: 500, a FAILED row, the same 500 on replay, the wallet intact', async () => {
   const { owner } = await app();
   class SkipsTheUpdate extends WalletRepository {
-    override async updateBalance(): Promise<void> {}
+    override updateBalanceStatement(w: Wallet, expectedVersion: number) {
+      // Touch one row without moving its money: the deferred schema check must still reject the inconsistent ledger at COMMIT.
+      return { ...super.updateBalanceStatement(w, expectedVersion), sql: 'update wallets set updated_at = updated_at where id = ?', params: [w.id] };
+    }
   }
   const { useCase } = await build({ wallets: new SkipsTheUpdate() });
   const w = await wallet('100.00');

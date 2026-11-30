@@ -60,6 +60,7 @@ needs('schema')('the wallet is locked FOR NO KEY UPDATE before the first INSERT,
   expect(queries.filter((q) => /for update/i.test(q) && !/for no key update/i.test(q))).toEqual([]);
   expect(commit).toBeGreaterThan(Math.max(finalize, ledgerInsert, walletUpdate, outbox));
   expect(claim).toBeLessThan(finalize);
+  expect(queries).toHaveLength(7); // lookup, begin, timeouts, lock, claim, grouped final writes, commit
 });
 
 needs('schema')('a replay through the shortcut issues no lock, no insert and no update: one read', async () => {

@@ -2,7 +2,7 @@
 // it answers for both idempotency uniques with no error to recover from. Lookups take a Reader, so they run in a transaction or, for the HTTP
 // shortcut, on the pool.
 import { type Reader, type Tx } from '../../../database/database';
-import { invariantViolation } from '../../../database/db-error';
+import { executeWrite, type SqlWrite } from '../../../database/sql-write';
 import { Money } from '../../../shared/domain/money';
 import type { ReferenceView } from '../domain/settle-wager';
 import type { WagerKind, WagerStatus, WagerTransaction } from '../domain/wager-transaction';
@@ -115,11 +115,15 @@ export class TransactionRepository {
 
   // The one UPDATE of the claimed row to where it ends (or waits). The schedule columns keep what they had when not given.
   async finalize(tx: Tx, t: WagerTransaction, o: Outcome): Promise<void> {
-    const touched = await tx.execute(
-      `update wager_transactions set status = ?, failure_code = ?, reference_transaction_id = ?, result_balance_amount = ?, result_balance_currency = ?,
+    await executeWrite(tx, this.finalizeStatement(t, o));
+  }
+
+  finalizeStatement(t: WagerTransaction, o: Outcome): SqlWrite {
+    return {
+      sql: `update wager_transactions set status = ?, failure_code = ?, reference_transaction_id = ?, result_balance_amount = ?, result_balance_currency = ?,
          expires_at = coalesce(?, expires_at), next_attempt_at = coalesce(?, next_attempt_at), processed_at = ? where id = ?`,
-      [t.status, t.failureCode ?? null, t.referenceTransactionId ?? null, o.resultBalance?.toJSON().amount ?? null, o.resultBalance?.currency ?? null, o.expiresAt ?? null, o.nextAttemptAt ?? null, t.processedAt ?? null, t.id],
-    );
-    if (touched !== 1) throw invariantViolation(`finalizing transaction ${t.id} touched ${touched} rows`);
+      params: [t.status, t.failureCode ?? null, t.referenceTransactionId ?? null, o.resultBalance?.toJSON().amount ?? null, o.resultBalance?.currency ?? null, o.expiresAt ?? null, o.nextAttemptAt ?? null, t.processedAt ?? null, t.id],
+      description: `finalizing transaction ${t.id}`, expectedRows: 1,
+    };
   }
 }

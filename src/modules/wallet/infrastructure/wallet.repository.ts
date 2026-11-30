@@ -1,7 +1,7 @@
 // The wallet row, in SQL. The lock is FOR NO KEY UPDATE: it excludes the other writers of the wallet and does not conflict with the
 // FOR KEY SHARE that a foreign key takes, which is what deadlocks FOR UPDATE (ADR 0004). The update names the version it expects.
 import type { Tx } from '../../../database/database';
-import { invariantViolation } from '../../../database/db-error';
+import { executeWrite, type SqlWrite } from '../../../database/sql-write';
 import { Money } from '../../../shared/domain/money';
 import { Wallet } from '../domain/wallet';
 
@@ -39,7 +39,14 @@ export class WalletRepository {
   // The wallet holds the new balance and version; the row must still be at `expectedVersion`. Under the lock it always is: a different
   // count is a bug of ours, and ends as an invariant violation, never as a silent lost update.
   async updateBalance(tx: Tx, w: Wallet, expectedVersion: number): Promise<void> {
-    const touched = await tx.execute('update wallets set balance = ?, version = ?, updated_at = ? where id = ? and version = ?', [w.balance.toJSON().amount, w.version, w.updatedAt, w.id, expectedVersion]);
-    if (touched !== 1) throw invariantViolation(`wallet ${w.id} was not at version ${expectedVersion} when it was updated (${touched} rows)`);
+    await executeWrite(tx, this.updateBalanceStatement(w, expectedVersion));
+  }
+
+  updateBalanceStatement(w: Wallet, expectedVersion: number): SqlWrite {
+    return {
+      sql: 'update wallets set balance = ?, version = ?, updated_at = ? where id = ? and version = ?',
+      params: [w.balance.toJSON().amount, w.version, w.updatedAt, w.id, expectedVersion],
+      description: `updating wallet ${w.id} at version ${expectedVersion}`, expectedRows: 1,
+    };
   }
 }

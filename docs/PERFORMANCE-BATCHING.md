@@ -70,3 +70,32 @@ A admissão protege a resposta à sobrecarga e pode recusar mais pedidos do que 
 Os scripts bench.ts e soak.ts usam os cenários, o cliente, o registro de resultados e a reconciliação do próprio projeto. Os JSONs e a configuração completa da bancada foram preservados em analysis/research_notes/implementacao-performance-2026-11-29, no diretório pai deste repositório. As imagens foram construídas do código alterado como wagering:perf-batched e wagering-load:perf-batched; a imagem original wagering:local foi mantida para comparação.
 
 A bancada é o projeto Docker wagering-perf-diag, sem portas publicadas e com volume próprio. Seus arquivos foram usados em /tmp/jungle-perf-diag. Os demais serviços Docker não foram alterados. Consulte o ADR 0012 para as decisões de implementação e os parâmetros DB_QUEUE_MAX / DB_QUEUE_WAIT_MS no README.
+
+
+## Agrupamento do finalizador — 30/11/2026
+
+O finalizador de operações APPLY agora envia cinco escritas em uma chamada SQL: estado terminal da transação, ledger, saldo/versão, dois eventos e agendamento dos dependentes. Um BET HTTP novo cai de onze para sete chamadas ao driver. O ORM, o pool e o controle de admissão permanecem os mesmos. Os repositories compartilham os mesmos construtores de SQL entre a execução individual e a agrupada; a implementação não usa o monkey patch da pesquisa.
+
+O estudo anterior, baseado em `c7aca35`, comparou oito variantes duas vezes, em ordem inversa na segunda passagem. Com uma instância apenas HTTP, oito clientes e 200 carteiras, a mediana foi de 1.503,2 req/s no caminho atual e 1.818,6 req/s agrupando as escritas (+21,0%). O p99 mediano passou de 13,33 para 11,61 ms. São janelas de 10 s após 5 s de aquecimento, em máquina compartilhada, com fsync e synchronous_commit ligados. Esses resultados são do protótipo isolado e não podem ser comparados diretamente à tabela integrada acima. A retirada apenas do fork externo teve +4,4%, com intervalos sobrepostos, e ficou fora desta mudança.
+
+O helper exige escritas independentes: CTEs compartilham snapshot e não têm ordem de execução garantida. O claim e o lock acontecem antes; a atualização de dependentes exclui explicitamente a transação que está sendo finalizada. A versão da carteira e as quantidades de linhas afetadas continuam sendo conferidas antes do commit, e as constraints deferred continuam ativas.
+
+A regressão do driver falhou com onze chamadas antes da alteração e passou com sete depois. Os testes financeiros também cobrem erros SQL, escritas silenciosamente suprimidas, evento parcialmente inserido, concorrência, replay, reversões e resolução pelo worker. A suíte completa e o perfil full de carga não foram executados nesta alteração.
+
+Consulte o ADR 0013. A análise detalhada, os JSONs e os protótipos da pesquisa anterior estão em `../analysis/research_notes/analise-sql-orm-2026-11-29`.
+
+
+### Conferência da implementação incorporada
+
+Em 30/11, a implementação final foi comparada com `c7aca35` em duas rodadas de quatro execuções na ordem antes/depois/depois/antes, usando a mesma bancada HTTP isolada descrita acima. A primeira usou regime de 10 s; devido à dispersão observada, a segunda usou 30 s, sem descartar a primeira. Cada execução abriu um processo novo e um banco novo; o setup de todas criou as carteiras com quatro workers. Aquecimento de 5 s, cooldown de 1 s, 8 clientes, 200 carteiras e semente 42. O servidor foi carregado diretamente de cada imagem, sem o patch SQL do estudo anterior; apenas contadores do driver/forks e controles de validação estavam instrumentados.
+
+| Janela | Código | req/s nas duas execuções | Mediana req/s | Mediana dos p99 | Chamadas/BET | Forks/BET |
+|---|---|---:|---:|---:|---:|---:|
+| 10s | c7aca35 | 1496.9 / 1534 | 1515.5 | 12.56 ms | 11 | 2 |
+| 10s | Implementação incorporada | 1832.7 / 1457.8 | 1645.2 | 14.94 ms | 7 | 2 |
+| 30s | c7aca35 | 1429.1666666666667 / 1662.1 | 1545.6 | 12.66 ms | 11 | 2 |
+| 30s | Implementação incorporada | 1679.6666666666667 / 1684.4333333333334 | 1682.1 | 13.29 ms | 7 | 2 |
+
+A mediana de throughput da rodada de 30 s variou +8.8% em relação à base. Na rodada de 10 s, o código novo teve uma execução de 1.832,7 req/s e outra de 1.457,8 req/s: há dispersão relevante, e não se deve prometer um ganho percentual fixo. Todas as execuções terminaram sem erro ou 503 na janela medida, com as 200 carteiras conciliadas e verificações de replay, conflito, rollback, retry e timeouts aprovadas. `fsync` e `synchronous_commit` continuaram ligados. A redução de chamadas está confirmada; a bancada isolada e compartilhada não estabelece capacidade sustentável com todos os papéis ativos. Os resultados brutos e o harness estão em `../analysis/research_notes/finalizador-agrupado-2026-11-30`.
+
+Validação da alteração: a primeira rodada teve 136 testes aprovados; a rodada seguinte, com as quatro novas regressões de escritas suprimidas e os cenários de concorrência, teve 35 aprovados. Há testes repetidos entre as rodadas. Typecheck aprovado. Nenhuma migração de schema foi necessária.
