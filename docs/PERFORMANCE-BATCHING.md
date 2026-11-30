@@ -107,4 +107,3 @@ O código com as duas mudanças (commit `1f32f05`) foi medido num servidor de 32
 Com três réplicas, um laço fechado de 32 usuários ficou em 1.801 requisições por segundo na mediana de sete execuções (de 1.053 a 1.925), e uma carteira quente em 145 por segundo. Em laço aberto nada é recusado até 900 por segundo; de 1.100 em diante a admissão recusa de 6% a 70%, conforme o momento. Em oito execuções nenhuma carteira divergiu, e as 77.325 requisições que receberam 503 foram aplicadas uma vez no reenvio.
 
 Isso não é uma comparação de antes e depois: o código anterior às mudanças não foi medido nesse servidor. O que a medição mostra é o limite daquela máquina, que é o disco (de 92% a 101% ocupado no pico), e que a admissão recusa em vez de enfileirar quando ele não dá conta.
-

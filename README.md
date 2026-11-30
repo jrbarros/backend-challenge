@@ -12,14 +12,14 @@ Duas medições, em duas máquinas. Os números são diferentes porque o que lim
 
 **Num servidor** de 32 núcleos, com commit durável num disco de verdade, no commit `1f32f05`, três réplicas (`docs/SERVER-BENCH.md`):
 
-| O quê | Resultado |
-|---|---|
-| Cenários obrigatórios de concorrência 1 a 4 e 7 | todos passaram |
-| Correção sob carga | em oito execuções, 5.788 carteiras conferidas pela API contra as respostas que os clientes receberam: nenhuma divergiu. 77.325 requisições receberam 503; reenviadas com a mesma chave, cada uma foi aplicada uma vez |
-| Muitas carteiras, laço fechado, 32 usuários | mediana de 1.801 requisições por segundo em sete execuções (de 1.053 a 1.925); p99 de 40 a 67 ms em seis delas |
-| Muitas carteiras, laço aberto | nenhuma recusa até 900 requisições por segundo (p99 de 52 ms); de 1.100 em diante, de 6% a 70% de 503, conforme o momento |
-| Uma carteira quente | mediana de 145 requisições por segundo em sete execuções (de 81 a 198) |
-| Comandos pela fila | 2.000 mensagens com desfecho em 6,9 s |
+| O quê                                           | Resultado                                                                                                                                                                                                             |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cenários obrigatórios de concorrência 1 a 4 e 7 | todos passaram                                                                                                                                                                                                        |
+| Correção sob carga                              | em oito execuções, 5.788 carteiras conferidas pela API contra as respostas que os clientes receberam: nenhuma divergiu. 77.325 requisições receberam 503; reenviadas com a mesma chave, cada uma foi aplicada uma vez |
+| Muitas carteiras, laço fechado, 32 usuários     | mediana de 1.801 requisições por segundo em sete execuções (de 1.053 a 1.925); p99 de 40 a 67 ms em seis delas                                                                                                        |
+| Muitas carteiras, laço aberto                   | nenhuma recusa até 900 requisições por segundo (p99 de 52 ms); de 1.100 em diante, de 6% a 70% de 503, conforme o momento                                                                                             |
+| Uma carteira quente                             | mediana de 145 requisições por segundo em sete execuções (de 81 a 198)                                                                                                                                                |
+| Comandos pela fila                              | 2.000 mensagens com desfecho em 6,9 s                                                                                                                                                                                 |
 
 Nesse servidor o limite é o disco: no pico ele fica de 92% a 101% ocupado, a 2,3 ms por escrita. A medição foi feita por uma bancada que só usa o contrato do enunciado (os endpoints e a mensagem da fila); o relatório diz o método, o que os números têm de ruim e o que não se pode concluir deles.
 
@@ -40,7 +40,7 @@ Medida com uma instância que só atende HTTP, a segunda mudança levou a median
 
 - **Docker com Compose**: Docker Desktop no macOS e no Windows, Docker Engine com o plugin compose no Linux. O serviço, o PostgreSQL e o emulador da fila rodam todos em contêineres.
 - **Bun 1.4**, só para os testes e os scripts deste repositório. O serviço em si não precisa de nada instalado: roda na própria imagem.
-- As portas 8080 a 8099 e 4566 livres na máquina, ou outras definidas no passo 2.
+- As portas 8080 a 8082 e 4566 livres na máquina, ou outras definidas no passo 2.
 
 ### 2. Definir as duas senhas
 
@@ -48,13 +48,13 @@ Medida com uma instância que só atende HTTP, a segunda mudança levou a median
 cp .env.example .env        # o .env não é commitado
 ```
 
-O `.env` guarda a senha do dono do banco, que roda as migrações e mais nada, e a senha de `wagering_app`, a role com que o serviço se conecta. Os valores do exemplo servem para uma máquina local. O mesmo arquivo aceita `APP_PORTS` (uma faixa; `8080-8099` quando não é definida) e `LOCALSTACK_PORT` (4566), para uma máquina em que essas portas estão ocupadas.
+O `.env` guarda a senha do dono do banco, que roda as migrações e mais nada, e a senha de `wagering_app`, a role com que o serviço se conecta. Os valores do exemplo servem para uma máquina local. O mesmo arquivo define `APP_PORTS`, a faixa de portas das réplicas: o exemplo traz `8080-8082`, uma porta para cada uma das três réplicas deste guia. Com a faixa do tamanho do número de réplicas, as portas são sempre as mesmas; com uma faixa maior, o Docker a percorre a cada subida e as portas mudam (`docker compose ps` diz quais são). Para mais réplicas, ou se essas portas estiverem ocupadas, mude a faixa. `LOCALSTACK_PORT` (4566) muda a porta da fila.
 
 ### 3. Subir a pilha
 
 ```sh
 docker compose up -d --build --scale app=3 --wait      # Postgres, LocalStack com as filas, as migrações, três réplicas
-docker compose ps                                      # cada réplica tem uma porta própria, de 8080 em diante
+docker compose ps                                      # as três réplicas, nas portas 8080, 8081 e 8082
 ```
 
 Isso constrói a imagem do serviço e sobe o PostgreSQL 19 e o LocalStack com as três filas, depois as migrações, depois três réplicas do serviço. As migrações rodam uma vez, como o dono do banco, antes de qualquer réplica subir; as réplicas se conectam como `wagering_app`, uma role que não consegue alterar o ledger. O `--wait` retorna quando todos os contêineres estão saudáveis. Subir a pilha de novo não migra nada.
@@ -81,6 +81,15 @@ O `bun scripts/compose-smoke.ts` sobe a pilha do zero num projeto próprio, em p
 docker compose down         # para e mantém os dados
 docker compose down -v      # para e joga os dados fora
 ```
+
+### 6. Atualizar para uma versão nova
+
+```sh
+git pull                                               # ou como o código novo chegar à máquina
+docker compose up -d --build --scale app=3 --wait      # reconstrói a imagem e troca as réplicas
+```
+
+As migrações novas rodam nessa subida, antes das réplicas. O banco e os dados ficam.
 
 ### Se não subir
 
