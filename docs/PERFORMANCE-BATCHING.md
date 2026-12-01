@@ -1,6 +1,6 @@
 # Gravações agrupadas e proteção contra saturação — 29/11/2026
 
-Benchmarks executados sobre alterações locais baseadas no commit `6617b1f`. Benchmark em três réplicas com todos os papéis, Bun 1.4.5, PostgreSQL 19 e LocalStack 4.14, inteiramente na rede Docker. Banco e fila foram recriados entre as três variantes da comparação. `fsync` e `synchronous_commit` permaneceram ligados.
+Benchmarks executados sobre alterações locais baseadas no commit `4c5c41e`. Benchmark em três réplicas com todos os papéis, Bun 1.4.5, PostgreSQL 19 e LocalStack 4.14, inteiramente na rede Docker. Banco e fila foram recriados entre as três variantes da comparação. `fsync` e `synchronous_commit` permaneceram ligados.
 
 ## O que foi implementado
 
@@ -75,7 +75,7 @@ A bancada foi um projeto Docker próprio (wagering-perf-diag), sem portas public
 
 O finalizador de operações APPLY agora envia cinco escritas em uma chamada SQL: estado terminal da transação, ledger, saldo/versão, dois eventos e agendamento dos dependentes. Um BET HTTP novo cai de onze para sete chamadas ao driver. O ORM, o pool e o controle de admissão permanecem os mesmos. Os repositories compartilham os mesmos construtores de SQL entre a execução individual e a agrupada; a implementação não usa o monkey patch da pesquisa.
 
-O estudo anterior, baseado em `c7aca35`, comparou oito variantes duas vezes, em ordem inversa na segunda passagem. Com uma instância apenas HTTP, oito clientes e 200 carteiras, a mediana foi de 1.503,2 req/s no caminho atual e 1.818,6 req/s agrupando as escritas (+21,0%). O p99 mediano passou de 13,33 para 11,61 ms. São janelas de 10 s após 5 s de aquecimento, em máquina compartilhada, com fsync e synchronous_commit ligados. Esses resultados são do protótipo isolado e não podem ser comparados diretamente à tabela integrada acima. A retirada apenas do fork externo teve +4,4%, com intervalos sobrepostos, e ficou fora desta mudança.
+O estudo anterior, baseado em `de3a6a4`, comparou oito variantes duas vezes, em ordem inversa na segunda passagem. Com uma instância apenas HTTP, oito clientes e 200 carteiras, a mediana foi de 1.503,2 req/s no caminho atual e 1.818,6 req/s agrupando as escritas (+21,0%). O p99 mediano passou de 13,33 para 11,61 ms. São janelas de 10 s após 5 s de aquecimento, em máquina compartilhada, com fsync e synchronous_commit ligados. Esses resultados são do protótipo isolado e não podem ser comparados diretamente à tabela integrada acima. A retirada apenas do fork externo teve +4,4%, com intervalos sobrepostos, e ficou fora desta mudança.
 
 O helper exige escritas independentes: CTEs compartilham snapshot e não têm ordem de execução garantida. O claim e o lock acontecem antes; a atualização de dependentes exclui explicitamente a transação que está sendo finalizada. A versão da carteira e as quantidades de linhas afetadas continuam sendo conferidas antes do commit, e as constraints deferred continuam ativas.
 
@@ -85,13 +85,13 @@ Consulte o ADR 0013. A análise detalhada, os JSONs e os protótipos desse estud
 
 ### Conferência da implementação incorporada
 
-Em 30/11, a implementação final foi comparada com `c7aca35` em duas rodadas de quatro execuções na ordem antes/depois/depois/antes, usando a mesma bancada HTTP isolada descrita acima. A primeira usou regime de 10 s; devido à dispersão observada, a segunda usou 30 s, sem descartar a primeira. Cada execução abriu um processo novo e um banco novo; o setup de todas criou as carteiras com quatro workers. Aquecimento de 5 s, cooldown de 1 s, 8 clientes, 200 carteiras e semente 42. O servidor foi carregado diretamente de cada imagem, sem o patch SQL do estudo anterior; apenas contadores do driver/forks e controles de validação estavam instrumentados.
+Em 30/11, a implementação final foi comparada com `de3a6a4` em duas rodadas de quatro execuções na ordem antes/depois/depois/antes, usando a mesma bancada HTTP isolada descrita acima. A primeira usou regime de 10 s; devido à dispersão observada, a segunda usou 30 s, sem descartar a primeira. Cada execução abriu um processo novo e um banco novo; o setup de todas criou as carteiras com quatro workers. Aquecimento de 5 s, cooldown de 1 s, 8 clientes, 200 carteiras e semente 42. O servidor foi carregado diretamente de cada imagem, sem o patch SQL do estudo anterior; apenas contadores do driver/forks e controles de validação estavam instrumentados.
 
 | Janela | Código                    | req/s nas duas execuções | Mediana req/s | Mediana dos p99 | Chamadas/BET | Forks/BET |
 | ------ | ------------------------- | -----------------------: | ------------: | --------------: | -----------: | --------: |
-| 10s    | c7aca35                   |            1496.9 / 1534 |        1515.5 |        12.56 ms |           11 |         2 |
+| 10s    | de3a6a4                   |            1496.9 / 1534 |        1515.5 |        12.56 ms |           11 |         2 |
 | 10s    | Implementação incorporada |          1832.7 / 1457.8 |        1645.2 |        14.94 ms |            7 |         2 |
-| 30s    | c7aca35                   |          1429.2 / 1662.1 |        1545.6 |        12.66 ms |           11 |         2 |
+| 30s    | de3a6a4                   |          1429.2 / 1662.1 |        1545.6 |        12.66 ms |           11 |         2 |
 | 30s    | Implementação incorporada |          1679.7 / 1684.4 |        1682.1 |        13.29 ms |            7 |         2 |
 
 A mediana de throughput da rodada de 30 s variou +8.8% em relação à base. Na rodada de 10 s, o código novo teve uma execução de 1.832,7 req/s e outra de 1.457,8 req/s: há dispersão relevante, e não se deve prometer um ganho percentual fixo. Todas as execuções terminaram sem erro ou 503 na janela medida, com as 200 carteiras conciliadas e verificações de replay, conflito, rollback, retry e timeouts aprovadas. `fsync` e `synchronous_commit` continuaram ligados. A redução de chamadas está confirmada; a bancada isolada e compartilhada não estabelece capacidade sustentável com todos os papéis ativos. Os resultados brutos e o harness dessa conferência não fazem parte deste repositório; as duas execuções de cada caso estão na tabela.
@@ -102,7 +102,7 @@ Depois dessa alteração, a suíte completa (`bun run test:all`) e o `bun script
 
 ## Medição em servidor — 30/11/2026
 
-O código com as duas mudanças (commit `1f32f05`) foi medido num servidor de 32 núcleos, com commit durável num SSD SATA, por uma bancada que só usa o contrato do enunciado. O relatório é `docs/SERVER-BENCH.md`.
+O código com as duas mudanças (commit `cb08aa7`) foi medido num servidor de 32 núcleos, com commit durável num SSD SATA, por uma bancada que só usa o contrato do enunciado. O relatório é `docs/SERVER-BENCH.md`.
 
 Com três réplicas, um laço fechado de 32 usuários ficou em 1.801 requisições por segundo na mediana de sete execuções (de 1.053 a 1.925), e uma carteira quente em 145 por segundo. Em laço aberto nada é recusado até 900 por segundo; de 1.100 em diante a admissão recusa de 6% a 70%, conforme o momento. Em oito execuções nenhuma carteira divergiu, e as 77.325 requisições que receberam 503 foram aplicadas uma vez no reenvio.
 

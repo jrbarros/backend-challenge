@@ -1,7 +1,7 @@
 # Medição em servidor
 
 - **Data:** 2026-11-30.
-- **Commit medido:** `1f32f05`.
+- **Commit medido:** `cb08aa7`.
 - **Resultado:** os cenários obrigatórios de concorrência que dá para conduzir de fora passaram, e em oito execuções nenhuma carteira divergiu do que o cliente recebeu de resposta.
 
 Este documento complementa o `docs/LOAD-TEST.md`. Aquele é o teste de carga do repositório, rodado num notebook, com fases de queda (fila cortada, banco pausado). Este é a mesma solução medida num servidor, com commit durável num disco de verdade, por uma bancada que só usa o contrato do enunciado. Os dois não se comparam número a número: o que limita cada máquina é diferente.

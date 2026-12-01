@@ -20,7 +20,7 @@ Reference: [PostgreSQL data-modifying WITH](https://www.postgresql.org/docs/curr
 
 ## Consequences
 
-The 21% above is the prototype's. The implementation that was merged was compared with `c7aca35` on the same isolated bench, two runs of each: with windows of 30 s the median went from 1 546 to 1 682 requests a second (+8.8%; 1 429 and 1 662 before, 1 680 and 1 684 after), and with windows of 10 s from 1 516 to 1 645, where one run of the new code (1 458) was below both runs of the old (1 497 and 1 534). Four runs of each do not fix the size of the gain; what they confirm is the seven calls.
+The 21% above is the prototype's. The implementation that was merged was compared with `de3a6a4` on the same isolated bench, two runs of each: with windows of 30 s the median went from 1 546 to 1 682 requests a second (+8.8%; 1 429 and 1 662 before, 1 680 and 1 684 after), and with windows of 10 s from 1 516 to 1 645, where one run of the new code (1 458) was below both runs of the old (1 497 and 1 534). Four runs of each do not fix the size of the gain; what they confirm is the seven calls.
 
 The finalization saves four driver calls and the associated query preparation and communication. It keeps the same number of business effects and durability settings. It does not independently establish a network bottleneck, remove wallet serialization, or prove sustainable throughput with the publisher and consumer active.
 

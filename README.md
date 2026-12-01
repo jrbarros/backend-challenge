@@ -10,7 +10,7 @@ Stack: Bun 1.4, TypeScript (modo estrito), NestJS, PostgreSQL 19, MikroORM 6, SQ
 
 Duas medições, em duas máquinas. Os números são diferentes porque o que limita cada máquina é diferente.
 
-**Num servidor** de 32 núcleos, com commit durável num disco de verdade, no commit `1f32f05`, três réplicas (`docs/SERVER-BENCH.md`):
+**Num servidor** de 32 núcleos, com commit durável num disco de verdade, no commit `cb08aa7`, três réplicas (`docs/SERVER-BENCH.md`):
 
 | O quê                                           | Resultado                                                                                                                                                                                                             |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -23,7 +23,7 @@ Duas medições, em duas máquinas. Os números são diferentes porque o que lim
 
 Nesse servidor o limite é o disco: no pico ele fica de 92% a 101% ocupado, a 2,3 ms por escrita. A medição foi feita por uma bancada que só usa o contrato do enunciado (os endpoints e a mensagem da fila); o relatório diz o método, o que os números têm de ruim e o que não se pode concluir deles.
 
-**Num notebook**, no commit `4847834`, pelo teste de carga do repositório (`bun run test:load`, relatório em `docs/LOAD-TEST.md`): onze fases de carga, com a fila cortada e o banco pausado enquanto chegam requisições. As 1.512 carteiras bateram com o que os clientes receberam, e as 764 requisições que terminaram em 503 ou em conexão cortada foram aplicadas uma vez no reenvio. Ali a vazão ficou entre 740 e 804 requisições por segundo, porque naquela máquina o que acaba é CPU, com o gerador, o banco e a fila disputando os mesmos núcleos; e o `fsync` estava desligado.
+**Num notebook**, no commit `04c28eb`, pelo teste de carga do repositório (`bun run test:load`, relatório em `docs/LOAD-TEST.md`): onze fases de carga, com a fila cortada e o banco pausado enquanto chegam requisições. As 1.512 carteiras bateram com o que os clientes receberam, e as 764 requisições que terminaram em 503 ou em conexão cortada foram aplicadas uma vez no reenvio. Ali a vazão ficou entre 740 e 804 requisições por segundo, porque naquela máquina o que acaba é CPU, com o gerador, o banco e a fila disputando os mesmos núcleos; e o `fsync` estava desligado.
 
 O enunciado não define meta para esses números.
 
