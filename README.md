@@ -32,7 +32,18 @@ Duas mudanças foram feitas depois do relatório do notebook, e já estavam no c
 - **Os eventos de uma operação são gravados juntos.** Os dois eventos vão num único `INSERT`, e o publisher marca várias chamadas entregues com uma só instrução (`docs/adr/0012-batched-writes-and-database-admission.md`).
 - **As escritas finais de uma transação aplicada são uma instrução só.** O estado final da transação, o lançamento no ledger, a carteira, os dois eventos e o aviso a quem esperava por ela vão ao banco numa chamada: uma aposta nova faz sete chamadas ao driver, onde fazia onze. Cada escrita continua tendo conferido, antes do commit, o número de linhas que precisa afetar (`docs/adr/0013-grouped-financial-finalization.md`).
 
-Medida com uma instância que só atende HTTP, a segunda mudança levou a mediana de 1.546 para 1.682 requisições por segundo (duas execuções de 30 s de cada versão: o bastante para ver as sete chamadas, não para fixar o tamanho do ganho). A primeira veio junto com um limite para o que pode esperar pelo banco: a 800 requisições por segundo em laço aberto, o p99 das requisições aceitas caiu de 5,3 s para 272 ms, e 1.401 requisições em 45 s receberam 503 `SERVICE_BUSY` em vez de esperar. `docs/PERFORMANCE-BATCHING.md` tem as tabelas, as variantes rejeitadas e os limites da medição.
+Em palavras simples: levamos o serviço até o máximo que a máquina conseguia entregar e, a partir daí, mudamos a forma de gravar, para que cada transação vá menos vezes ao banco. O resultado é mais requisições por segundo na mesma máquina. Junto veio um limite para a espera pelo banco: quando a carga passa do que a máquina aguenta, o excesso recebe 503 `SERVICE_BUSY` na hora, em vez de ficar numa fila longa.
+
+**Antes e depois** (no notebook, com `fsync` ligado):
+
+| O que se mediu                                                          |       Antes |      Depois |
+| ----------------------------------------------------------------------- | ----------: | ----------: |
+| Chamadas ao driver por aposta nova                                      |          11 |           7 |
+| Vazão: 1 instância só HTTP, 8 clientes (mediana de 2 execuções de 30 s) | 1.546 req/s | 1.682 req/s |
+| p99 das requisições aceitas: 3 réplicas, 800 req/s em laço aberto       |       5,3 s |      272 ms |
+| Recusadas com 503 nesse teste de 45 s                                   |          82 |       1.401 |
+
+O ganho de vazão é de cerca de 9% nessas execuções (duas de cada versão): o bastante para ver as sete chamadas, não para fixar o tamanho do ganho. O limite de espera não cria capacidade: ele troca fila longa por recusa rápida, e o cliente reenvia com a mesma chave. Esse teste usou espera máxima de 100 ms; o padrão atual é 500 ms (`DB_QUEUE_WAIT_MS`), ajustado depois no servidor. `docs/PERFORMANCE-BATCHING.md` tem as tabelas completas, as variantes rejeitadas e os limites da medição.
 
 ## Instalar e subir
 
